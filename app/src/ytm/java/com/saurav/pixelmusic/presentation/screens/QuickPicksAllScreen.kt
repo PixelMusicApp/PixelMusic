@@ -77,7 +77,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.util.UnstableApi
 import androidx.navigation.NavController
 import androidx.compose.material3.FilledTonalIconButton
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.remember
 import com.saurav.pixelmusic.data.model.Song
 import com.saurav.pixelmusic.presentation.components.ExpressiveHeroCollageHeader

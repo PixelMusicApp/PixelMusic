@@ -1131,171 +1131,21 @@ fun HomeScreen(
                 0.22f
             ).copy(alpha = 0.90f)
         }
-        // Isolated composable scope so crossing the 24px scroll threshold only recomposes
-        // the top bar instead of the entire HomeScreen.
-        androidx.compose.runtime.key("home_top_bar") {
-            val isScrolledPastThreshold by remember(listState) {
-                derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 24 }
-            }
-            val homeTitleAlphaState = animateFloatAsState(
-                targetValue = if (isScrolledPastThreshold) 0f else 1f,
-                animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
-                label = "homeTitleAlpha"
-            )
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 20.dp, end = 20.dp, top = statusBarHeight + 14.dp)
-                    .graphicsLayer { alpha = homeTitleAlphaState.value },
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(
-                    modifier = Modifier.graphicsLayer {
-                        if (com.saurav.pixelmusic.presentation.screens.SplashTransitionState.isSplashActive) {
-                            val p = com.saurav.pixelmusic.presentation.screens.SplashTransitionState.exitProgress
-                            val raw = ((p - 0.54f) / 0.38f).coerceIn(0f, 1f)
-                            val inv = 1f - raw
-                            alpha = 1f - inv * inv * inv
-                        } else {
-                            alpha = 1f
-                        }
-                    }
-                ) {
-                    val hasActiveTransfers by com.saurav.pixelmusic.data.notifications.NotificationTransferHub.hasActiveTransfers.collectAsStateWithLifecycle()
-                    Surface(
-                        onClick = {
-                            if (homeTitleAlphaState.value > 0.05f) {
-                                com.saurav.pixelmusic.data.notifications.NotificationSheetController.open()
-                            }
-                        },
-                        shape = CircleShape,
-                        color = headerPillColor,
-                        modifier = Modifier.height(48.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 16.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Icon(
-                                painter = painterResource(R.drawable.pixelmusic_base_monochrome),
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier
-                                    .size(26.dp)
-                                    .onGloballyPositioned { coordinates ->
-                                        if (coordinates.isAttached) {
-                                            val pos = coordinates.positionInRoot()
-                                            val w = coordinates.size.width.toFloat()
-                                            val h = coordinates.size.height.toFloat()
-                                            if (w > 0f && h > 0f) {
-                                                com.saurav.pixelmusic.presentation.screens.SplashTransitionState.updateTarget(
-                                                    centerInRoot = androidx.compose.ui.geometry.Offset(
-                                                        x = pos.x + w * 0.5f,
-                                                        y = pos.y + h * 0.5f
-                                                    ),
-                                                    sizePx = w
-                                                )
-                                            }
-                                        }
-                                    }
-                                    .graphicsLayer {
-                                        if (com.saurav.pixelmusic.presentation.screens.SplashTransitionState.isSplashActive) {
-                                            val p = com.saurav.pixelmusic.presentation.screens.SplashTransitionState.exitProgress
-                                            alpha = ((p - 0.82f) / 0.16f).coerceIn(0f, 1f)
-                                        } else {
-                                            alpha = 1f
-                                        }
-                                    }
-                            )
-                            Text(
-                                text = "PixelMusic",
-                                fontFamily = GoogleSansRounded,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = MaterialTheme.colorScheme.primary,
-                                fontSize = 28.sp,
-                                letterSpacing = 0.5.sp,
-                                modifier = Modifier.graphicsLayer {
-                                    if (com.saurav.pixelmusic.presentation.screens.SplashTransitionState.isSplashActive) {
-                                        val p = com.saurav.pixelmusic.presentation.screens.SplashTransitionState.exitProgress
-                                        val raw = ((p - 0.54f) / 0.38f).coerceIn(0f, 1f)
-                                        val inv = 1f - raw
-                                        val eased = 1f - inv * inv * inv
-                                        alpha = eased
-                                        translationX = -16.dp.toPx() * (1f - eased)
-                                        val s = 0.92f + 0.08f * eased
-                                        scaleX = s
-                                        scaleY = s
-                                    } else {
-                                        alpha = 1f
-                                        translationX = 0f
-                                        scaleX = 1f
-                                        scaleY = 1f
-                                    }
-                                }
-                            )
-                        }
-                    }
-
-                    androidx.compose.animation.AnimatedVisibility(
-                        visible = hasAppUpdateAlert || muzoQuotaExhausted || hasActiveTransfers,
-                        enter = androidx.compose.animation.scaleIn() + androidx.compose.animation.fadeIn(),
-                        exit = androidx.compose.animation.scaleOut() + androidx.compose.animation.fadeOut(),
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(top = 2.dp, end = 2.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(11.dp)
-                                .clip(CircleShape)
-                                .background(
-                                    if (hasActiveTransfers && !hasAppUpdateAlert && !muzoQuotaExhausted) {
-                                        MaterialTheme.colorScheme.primary
-                                    } else {
-                                        MaterialTheme.colorScheme.error
-                                    }
-                                )
-                        )
-                    }
-                }
-
-                val homeAvatarName = userName ?: settingsUiState.ytUsername.ifBlank { "Guest" }
-                val homeAvatarSpec = settingsUiState.userProfile.effectiveLocalAvatar(
-                    if (settingsUiState.ytUsername.isNotEmpty()) settingsUiState.ytAvatarUrl else ""
-                )
-                Surface(
-                    onClick = {
-                        if (homeTitleAlphaState.value > 0.05f) {
-                            navController.navigateSafely(Screen.Settings.route)
-                        }
-                    },
-                    shape = CircleShape,
-                    color = headerPillColor,
-                    modifier = Modifier.size(48.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        if (com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION) {
-                            Icon(
-                                painter = painterResource(R.drawable.rounded_settings_24),
-                                contentDescription = stringResource(R.string.presentation_batch_d_open_settings_cd),
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        } else {
-                            com.saurav.pixelmusic.presentation.components.ProfileAvatar(
-                                avatarSpec = homeAvatarSpec,
-                                displayName = homeAvatarName,
-                                size = 40.dp,
-                                cacheKey = settingsUiState.userProfile.updatedAt,
-                                fallbackInitial = "G"
-                            )
-                        }
-                    }
-                }
-            }
-        }
+        val homeAvatarName = userName ?: settingsUiState.ytUsername.ifBlank { "Guest" }
+        val homeAvatarSpec = settingsUiState.userProfile.effectiveLocalAvatar(
+            if (settingsUiState.ytUsername.isNotEmpty()) settingsUiState.ytAvatarUrl else ""
+        )
+        HomeTopBarOverlay(
+            listState = listState,
+            statusBarHeight = statusBarHeight,
+            headerPillColor = headerPillColor,
+            hasAppUpdateAlert = hasAppUpdateAlert,
+            muzoQuotaExhausted = muzoQuotaExhausted,
+            homeAvatarName = homeAvatarName,
+            homeAvatarSpec = homeAvatarSpec,
+            avatarCacheKey = settingsUiState.userProfile.updatedAt,
+            onOpenSettings = { navController.navigateSafely(Screen.Settings.route) }
+        )
 
     }
 
@@ -1893,5 +1743,176 @@ fun HomeGreetingHeader(userName: String?) {
             ),
             color = MaterialTheme.colorScheme.onSurface
         )
+    }
+}
+
+@Composable
+private fun HomeTopBarOverlay(
+    listState: androidx.compose.foundation.lazy.LazyListState,
+    statusBarHeight: Dp,
+    headerPillColor: Color,
+    hasAppUpdateAlert: Boolean,
+    muzoQuotaExhausted: Boolean,
+    homeAvatarName: String,
+    homeAvatarSpec: String,
+    avatarCacheKey: Long,
+    onOpenSettings: () -> Unit
+) {
+    val isScrolledPastThreshold by remember(listState) {
+        derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 24 }
+    }
+    val homeTitleAlphaState = animateFloatAsState(
+        targetValue = if (isScrolledPastThreshold) 0f else 1f,
+        animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
+        label = "homeTitleAlpha"
+    )
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 20.dp, end = 20.dp, top = statusBarHeight + 14.dp)
+            .graphicsLayer { alpha = homeTitleAlphaState.value },
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier.graphicsLayer {
+                if (com.saurav.pixelmusic.presentation.screens.SplashTransitionState.isSplashActive) {
+                    val p = com.saurav.pixelmusic.presentation.screens.SplashTransitionState.exitProgress
+                    val raw = ((p - 0.54f) / 0.38f).coerceIn(0f, 1f)
+                    val inv = 1f - raw
+                    alpha = 1f - inv * inv * inv
+                } else {
+                    alpha = 1f
+                }
+            }
+        ) {
+            val hasActiveTransfers by com.saurav.pixelmusic.data.notifications.NotificationTransferHub.hasActiveTransfers.collectAsStateWithLifecycle()
+            Surface(
+                onClick = {
+                    if (homeTitleAlphaState.value > 0.05f) {
+                        com.saurav.pixelmusic.data.notifications.NotificationSheetController.open()
+                    }
+                },
+                shape = CircleShape,
+                color = headerPillColor,
+                modifier = Modifier.height(48.dp)
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.pixelmusic_base_monochrome),
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier
+                            .size(26.dp)
+                            .onGloballyPositioned { coordinates ->
+                                if (coordinates.isAttached) {
+                                    val pos = coordinates.positionInRoot()
+                                    val w = coordinates.size.width.toFloat()
+                                    val h = coordinates.size.height.toFloat()
+                                    if (w > 0f && h > 0f) {
+                                        com.saurav.pixelmusic.presentation.screens.SplashTransitionState.updateTarget(
+                                            centerInRoot = androidx.compose.ui.geometry.Offset(
+                                                x = pos.x + w * 0.5f,
+                                                y = pos.y + h * 0.5f
+                                            ),
+                                            sizePx = w
+                                        )
+                                    }
+                                }
+                            }
+                            .graphicsLayer {
+                                if (com.saurav.pixelmusic.presentation.screens.SplashTransitionState.isSplashActive) {
+                                    val p = com.saurav.pixelmusic.presentation.screens.SplashTransitionState.exitProgress
+                                    alpha = ((p - 0.82f) / 0.16f).coerceIn(0f, 1f)
+                                } else {
+                                    alpha = 1f
+                                }
+                            }
+                    )
+                    Text(
+                        text = "PixelMusic",
+                        fontFamily = GoogleSansRounded,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontSize = 28.sp,
+                        letterSpacing = 0.5.sp,
+                        modifier = Modifier.graphicsLayer {
+                            if (com.saurav.pixelmusic.presentation.screens.SplashTransitionState.isSplashActive) {
+                                val p = com.saurav.pixelmusic.presentation.screens.SplashTransitionState.exitProgress
+                                val raw = ((p - 0.54f) / 0.38f).coerceIn(0f, 1f)
+                                val inv = 1f - raw
+                                val eased = 1f - inv * inv * inv
+                                alpha = eased
+                                translationX = -16.dp.toPx() * (1f - eased)
+                                val s = 0.92f + 0.08f * eased
+                                scaleX = s
+                                scaleY = s
+                            } else {
+                                alpha = 1f
+                                translationX = 0f
+                                scaleX = 1f
+                                scaleY = 1f
+                            }
+                        }
+                    )
+                }
+            }
+
+            androidx.compose.animation.AnimatedVisibility(
+                visible = hasAppUpdateAlert || muzoQuotaExhausted || hasActiveTransfers,
+                enter = androidx.compose.animation.scaleIn() + androidx.compose.animation.fadeIn(),
+                exit = androidx.compose.animation.scaleOut() + androidx.compose.animation.fadeOut(),
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 2.dp, end = 2.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(11.dp)
+                        .clip(CircleShape)
+                        .background(
+                            if (hasActiveTransfers && !hasAppUpdateAlert && !muzoQuotaExhausted) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.error
+                            }
+                        )
+                )
+            }
+        }
+
+        Surface(
+            onClick = {
+                if (homeTitleAlphaState.value > 0.05f) {
+                    onOpenSettings()
+                }
+            },
+            shape = CircleShape,
+            color = headerPillColor,
+            modifier = Modifier.size(48.dp)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                if (com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION) {
+                    Icon(
+                        painter = painterResource(R.drawable.rounded_settings_24),
+                        contentDescription = stringResource(R.string.presentation_batch_d_open_settings_cd),
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(22.dp)
+                    )
+                } else {
+                    com.saurav.pixelmusic.presentation.components.ProfileAvatar(
+                        avatarSpec = homeAvatarSpec,
+                        displayName = homeAvatarName,
+                        size = 40.dp,
+                        cacheKey = avatarCacheKey,
+                        fallbackInitial = "G"
+                    )
+                }
+            }
+        }
     }
 }
