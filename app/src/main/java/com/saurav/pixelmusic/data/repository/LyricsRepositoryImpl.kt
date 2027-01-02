@@ -1019,14 +1019,20 @@ internal fun resolveLyricsDbId(songId: String): Long? {
 
         return try {
             context.contentResolver.openInputStream(uri)?.use { inputStream ->
-                val fileName = context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+                val rawFileName = context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
                     if (cursor.moveToFirst()) {
                         val nameIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
                         if (nameIndex >= 0) cursor.getString(nameIndex) else "temp_audio"
                     } else "temp_audio"
                 } ?: "temp_audio"
+                val safeFileName = rawFileName
+                    .substringAfterLast('/')
+                    .substringAfterLast('\\')
+                    .replace(Regex("[^A-Za-z0-9._-]"), "_")
+                    .take(48)
+                    .ifBlank { "temp_audio" }
 
-                val tempFile = File.createTempFile("lyrics_", "_$fileName", context.cacheDir)
+                val tempFile = File.createTempFile("lyrics_", "_$safeFileName", context.cacheDir)
                 FileOutputStream(tempFile).use { output ->
                     inputStream.copyTo(output)
                 }

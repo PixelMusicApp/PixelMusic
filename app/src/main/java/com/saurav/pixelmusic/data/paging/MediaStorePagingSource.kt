@@ -73,6 +73,8 @@ class MediaStorePagingSource(
                 prevKey = prevKey,
                 nextKey = nextKey
             )
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.e(
                 TAG,

@@ -130,19 +130,21 @@ class BackupReader @Inject constructor(
         )
             ?: throw IllegalArgumentException("Manifest not found in backup archive")
         return gson.fromJson(json, BackupManifest::class.java)
+            ?: throw IllegalArgumentException("Invalid or empty backup manifest")
     }
 
     private fun readCurrentZipEntryText(zip: ZipInputStream, maxChars: Int, sourceLabel: String): String {
         val output = java.io.ByteArrayOutputStream()
         val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-        var totalBytes = 0
+        var totalBytes = 0L
+        val maxBytes = maxChars.toLong()
         while (true) {
             val read = zip.read(buffer)
             if (read == -1) break
             totalBytes += read
-            if (totalBytes > maxChars * 4) {
+            if (totalBytes > maxBytes) {
                 throw IllegalArgumentException(
-                    "$sourceLabel exceeds the ${maxChars / (1024 * 1024)}MB in-memory safety limit."
+                    "$sourceLabel exceeds the ${(maxChars / (1024 * 1024)).coerceAtLeast(1)}MB in-memory safety limit."
                 )
             }
             output.write(buffer, 0, read)
@@ -179,19 +181,30 @@ class BackupReader @Inject constructor(
 
     private fun readAllEntriesFromZip(uri: Uri, maxChars: Int): Map<String, String> {
         val entries = mutableMapOf<String, String>()
+        var cumulativeChars = 0L
+        val maxTotalChars = (maxChars.toLong() * 3L).coerceAtMost(48L * 1024L * 1024L)
         context.contentResolver.openInputStream(uri)?.use { raw ->
             skipFully(raw, BackupFormatDetector.PXPL_MAGIC_SIZE)
             ZipInputStream(raw).use { zip ->
                 var entry = zip.nextEntry
+                var entryCount = 0
                 while (entry != null) {
+                    if (++entryCount > 64) {
+                        throw IllegalArgumentException("Backup archive contains too many entries.")
+                    }
                     val name = entry.name
                     if (name != BackupManifest.MANIFEST_FILENAME && name.endsWith(".json")) {
                         val key = name.removeSuffix(".json")
-                        entries[key] = readCurrentZipEntryText(
+                        val text = readCurrentZipEntryText(
                             zip = zip,
                             maxChars = maxChars,
                             sourceLabel = "Backup entry '$name'"
                         )
+                        cumulativeChars += text.length
+                        if (cumulativeChars > maxTotalChars) {
+                            throw IllegalArgumentException("Backup archive exceeds the total in-memory safety limit.")
+                        }
+                        entries[key] = text
                     }
                     zip.closeEntry()
                     entry = zip.nextEntry

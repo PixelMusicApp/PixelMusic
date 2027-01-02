@@ -293,9 +293,11 @@ class StatsMetadataEnricher @Inject constructor(
                     val itemTitle = normalizeMatchToken(item.optString("trackName"))
                     val itemArtist = normalizeMatchToken(item.optString("artistName"))
                     var score = 0
-                    if (itemTitle == targetTitleNorm) score += 4
-                    else if (itemTitle.contains(targetTitleNorm) || targetTitleNorm.contains(itemTitle)) score += 2
-                    if (targetArtistNorm.isNotBlank()) {
+                    if (targetTitleNorm.isNotBlank() && itemTitle.isNotBlank()) {
+                        if (itemTitle == targetTitleNorm) score += 4
+                        else if (itemTitle.contains(targetTitleNorm) || targetTitleNorm.contains(itemTitle)) score += 2
+                    }
+                    if (targetArtistNorm.isNotBlank() && itemArtist.isNotBlank()) {
                         if (itemArtist == targetArtistNorm) score += 4
                         else if (itemArtist.contains(targetArtistNorm) || targetArtistNorm.contains(itemArtist)) score += 2
                     }
@@ -346,15 +348,18 @@ class StatsMetadataEnricher @Inject constructor(
 
                 val targetNorm = normalizeMatchToken(cleanArtist)
                 var chosen: JSONObject? = null
-                for (i in 0 until data.length()) {
-                    val item = data.optJSONObject(i) ?: continue
-                    val nameNorm = normalizeMatchToken(item.optString("name"))
-                    if (nameNorm == targetNorm) {
-                        chosen = item
-                        break
-                    }
-                    if (chosen == null && (nameNorm.contains(targetNorm) || targetNorm.contains(nameNorm))) {
-                        chosen = item
+                if (targetNorm.isNotBlank()) {
+                    for (i in 0 until data.length()) {
+                        val item = data.optJSONObject(i) ?: continue
+                        val nameNorm = normalizeMatchToken(item.optString("name"))
+                        if (nameNorm.isBlank()) continue
+                        if (nameNorm == targetNorm) {
+                            chosen = item
+                            break
+                        }
+                        if (chosen == null && (nameNorm.contains(targetNorm) || targetNorm.contains(nameNorm))) {
+                            chosen = item
+                        }
                     }
                 }
                 val target = chosen ?: data.optJSONObject(0) ?: return@use null
