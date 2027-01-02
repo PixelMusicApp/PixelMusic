@@ -3,6 +3,8 @@ package com.saurav.pixelmusic.presentation.screens
 import com.saurav.pixelmusic.presentation.components.expressiveTapColorWave
 
 import com.saurav.pixelmusic.ui.blur.ProgressiveStatusBarHeaderBackdrop
+import com.saurav.pixelmusic.ui.blur.glassRoot
+import com.saurav.pixelmusic.ui.blur.rememberGlassState
 
 import com.saurav.pixelmusic.presentation.navigation.navigateSafely
 import com.saurav.pixelmusic.presentation.navigation.navigateSafelyReplacing
@@ -197,7 +199,6 @@ fun PlaylistDetailScreen(
     val playlistOptionsTitle = stringResource(R.string.presentation_batch_b_playlist_options_title)
     val editPlaylistLabel = stringResource(R.string.presentation_batch_b_edit_playlist)
     val deletePlaylistLabel = stringResource(R.string.presentation_batch_b_delete_playlist)
-    val setDefaultTransitionLabel = stringResource(R.string.presentation_batch_b_set_default_transition)
     val exportPlaylistLabel = stringResource(R.string.presentation_batch_b_export_playlist)
     val downloadPlaylistLabel = stringResource(R.string.presentation_batch_b_download_playlist)
     val deletePlaylistConfirmTitle = stringResource(R.string.presentation_batch_b_delete_playlist_confirm_title)
@@ -284,6 +285,7 @@ fun PlaylistDetailScreen(
 
     val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     val listState = rememberLazyListState()
+    val playlistGlassState = rememberGlassState()
     val scope = rememberCoroutineScope()
     val view = LocalView.current
     val appHapticsConfig = LocalAppHapticsConfig.current
@@ -444,7 +446,7 @@ fun PlaylistDetailScreen(
                     title = currentPlaylist.name,
                     subtitle = playlistSubtitleText,
                     songs = songsInPlaylist,
-                    headerHeight = 420.dp,
+                    headerHeight = 480.dp,
                     showCollage = true,
                     modifier = headerModifier,
                     actionsContent = { playlistActionsSection() }
@@ -570,6 +572,7 @@ fun PlaylistDetailScreen(
                             state = listState,
                             modifier = Modifier
                                 .fillMaxSize()
+                                .glassRoot(playlistGlassState)
                                 .scrollMotionBlur(lazyListState = listState),
                             verticalArrangement = Arrangement.spacedBy(com.saurav.pixelmusic.presentation.components.ExpressiveGroupedCardSpacing),
                             contentPadding = PaddingValues(
@@ -592,7 +595,7 @@ fun PlaylistDetailScreen(
                                     title = currentPlaylist.name,
                                     subtitle = playlistSubtitleText,
                                     songs = songsInPlaylist,
-                                    headerHeight = 420.dp,
+                                    headerHeight = 480.dp,
                                     parallaxOffset = parallaxOffset,
                                     collageAlpha = collageAlpha,
                                     showCollage = true,
@@ -704,8 +707,9 @@ fun PlaylistDetailScreen(
 
         ProgressiveStatusBarHeaderBackdrop(
             extraHeight = 64.dp,
-            alpha = com.saurav.pixelmusic.presentation.components.rememberHeroTopScrimAlpha(listState, heroHeight = 420.dp),
+            alpha = com.saurav.pixelmusic.presentation.components.rememberHeroTopScrimAlpha(listState, heroHeight = 480.dp),
             scrimColor = MaterialTheme.colorScheme.surface,
+            glassState = playlistGlassState,
             modifier = Modifier.align(Alignment.TopCenter)
         )
 
@@ -733,13 +737,26 @@ fun PlaylistDetailScreen(
             }
 
             if (currentPlaylist != null) {
+                val leftHalfPillShape = remember {
+                    RoundedCornerShape(
+                        topStart = 50.dp, topEnd = 6.dp,
+                        bottomStart = 50.dp, bottomEnd = 6.dp
+                    )
+                }
+                val rightHalfPillShape = remember {
+                    RoundedCornerShape(
+                        topStart = 6.dp, topEnd = 50.dp,
+                        bottomStart = 6.dp, bottomEnd = 50.dp
+                    )
+                }
                 CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 0.dp) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         FilledTonalIconButton(
-                            modifier = Modifier.size(42.dp),
+                            modifier = Modifier.size(width = 44.dp, height = 42.dp),
+                            shape = leftHalfPillShape,
                             colors = IconButtonDefaults.filledIconButtonColors(
                                 containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.82f),
                                 contentColor = MaterialTheme.colorScheme.onSurface
@@ -752,7 +769,8 @@ fun PlaylistDetailScreen(
                             )
                         }
                         FilledTonalIconButton(
-                            modifier = Modifier.size(42.dp),
+                            modifier = Modifier.size(width = 44.dp, height = 42.dp),
+                            shape = rightHalfPillShape,
                             colors = IconButtonDefaults.filledIconButtonColors(
                                 containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.82f),
                                 contentColor = MaterialTheme.colorScheme.onSurface
@@ -959,14 +977,6 @@ fun PlaylistDetailScreen(
                             onClick = {
                                 showPlaylistOptionsSheet = false
                                 showEditPlaylistDialog = true
-                            }
-                        )
-                        PlaylistActionItem(
-                            icon = painterResource(R.drawable.outline_graph_1_24),
-                            label = setDefaultTransitionLabel,
-                            onClick = {
-                                showPlaylistOptionsSheet = false
-                                navController.navigateSafely(Screen.EditTransition.createRoute(playlistId))
                             }
                         )
                         PlaylistActionItem(

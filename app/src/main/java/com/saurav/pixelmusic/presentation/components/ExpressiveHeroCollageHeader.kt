@@ -105,7 +105,7 @@ private val HeroFeatherEase = floatArrayOf(0f, 0.104f, 0.352f, 0.648f, 0.896f, 1
 @Composable
 fun rememberHeroTopScrimAlpha(
     listState: LazyListState,
-    heroHeight: Dp = 420.dp,
+    heroHeight: Dp = 480.dp,
 ): Float {
     val density = LocalDensity.current
     val rawAlpha by remember(listState, heroHeight, density) {
@@ -136,7 +136,7 @@ fun ExpressiveHeroCollageHeader(
     subtitle: String,
     songs: List<Song>,
     modifier: Modifier = Modifier,
-    headerHeight: Dp = 420.dp,
+    headerHeight: Dp = 480.dp,
     parallaxOffset: Float = 0f,
     collageAlpha: Float = 1f,
     parallaxOffsetProvider: (() -> Float)? = null,
@@ -186,13 +186,14 @@ fun ExpressiveHeroCollageHeader(
                     Modifier.height(headerHeight)
                 }
             )
+            .clipToBounds()
     ) {
         // Backdrop layer (ambient gradient + artwork) alpha-masked to transparent via DstIn
-        // so it melts invisibly into any screen background with zero bottom-edge hairline.
+        // so it melts invisibly into any screen background with zero bottom-edge bleed.
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(bottom = if (isLandscapeFullHeight) 0.dp else 4.dp)
+                .padding(bottom = if (isLandscapeFullHeight) 0.dp else 8.dp)
                 .clipToBounds()
                 .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
                 .drawWithContent {
@@ -228,19 +229,19 @@ fun ExpressiveHeroCollageHeader(
                                 colorStops = if (actionsContent != null) {
                                     arrayOf(
                                         0.0f to Color.Black,
-                                        0.38f to Color.Black,
-                                        0.58f to Color.Black.copy(alpha = 0.56f),
-                                        0.76f to Color.Black.copy(alpha = 0.16f),
-                                        0.90f to Color.Transparent,
+                                        0.36f to Color.Black,
+                                        0.56f to Color.Black.copy(alpha = 0.52f),
+                                        0.72f to Color.Black.copy(alpha = 0.14f),
+                                        0.84f to Color.Transparent,
                                         1.0f to Color.Transparent
                                     )
                                 } else {
                                     arrayOf(
                                         0.0f to Color.Black,
-                                        0.46f to Color.Black,
-                                        0.68f to Color.Black.copy(alpha = 0.52f),
-                                        0.84f to Color.Black.copy(alpha = 0.14f),
-                                        0.92f to Color.Transparent,
+                                        0.44f to Color.Black,
+                                        0.64f to Color.Black.copy(alpha = 0.48f),
+                                        0.78f to Color.Black.copy(alpha = 0.12f),
+                                        0.86f to Color.Transparent,
                                         1.0f to Color.Transparent
                                     )
                                 }

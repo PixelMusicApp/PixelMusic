@@ -105,6 +105,8 @@ import com.saurav.pixelmusic.presentation.viewmodel.ArtistDetailViewModel
 import com.saurav.pixelmusic.presentation.viewmodel.PlayerViewModel
 import com.saurav.pixelmusic.presentation.viewmodel.PlaylistViewModel
 import com.saurav.pixelmusic.ui.blur.ProgressiveStatusBarHeaderBackdrop
+import com.saurav.pixelmusic.ui.blur.glassRoot
+import com.saurav.pixelmusic.ui.blur.rememberGlassState
 import com.saurav.pixelmusic.ui.modifiers.scrollMotionBlur
 import com.saurav.pixelmusic.ui.theme.GoogleSansRounded
 import com.saurav.pixelmusic.ui.theme.LocalPixelMusicDarkTheme
@@ -234,6 +236,7 @@ fun ArtistDetailScreen(
                     }
 
                     val lazyListState = rememberLazyListState()
+                    val artistGlassState = rememberGlassState()
                     val expandedSections = remember { mutableStateMapOf<String, Boolean>() }
                     LaunchedEffect(albumSections) {
                         val currentKeys = albumSections.map { "${it.albumId}_${it.title}" }.toSet()
@@ -266,6 +269,7 @@ fun ArtistDetailScreen(
                             modifier = Modifier
                                 .weight(if (isLandscape) 0.55f else 1f)
                                 .fillMaxHeight()
+                                .glassRoot(artistGlassState)
                                 .scrollMotionBlur(lazyListState, enabled = isMotionBlurEnabled),
                             contentPadding = PaddingValues(
                                 top = if (isLandscape) statusBarTopPadding + 12.dp else 0.dp,
@@ -295,7 +299,7 @@ fun ArtistDetailScreen(
                                         songs = songs,
                                         artworkUriOverride = uiState.effectiveImageUrl,
                                         lockToSingleArtwork = true,
-                                        headerHeight = 420.dp,
+                                        headerHeight = 480.dp,
                                         parallaxOffset = parallaxOffset,
                                         collageAlpha = collageAlpha,
                                         actionsContent = {
@@ -582,8 +586,9 @@ fun ArtistDetailScreen(
                     // Progressive status bar scrim (appears smoothly once hero scrolls off top)
                     ProgressiveStatusBarHeaderBackdrop(
                         extraHeight = 64.dp,
-                        alpha = com.saurav.pixelmusic.presentation.components.rememberHeroTopScrimAlpha(lazyListState, heroHeight = 420.dp),
+                        alpha = com.saurav.pixelmusic.presentation.components.rememberHeroTopScrimAlpha(lazyListState, heroHeight = 480.dp),
                         scrimColor = MaterialTheme.colorScheme.surface,
+                        glassState = artistGlassState,
                         modifier = Modifier.align(Alignment.TopCenter)
                     )
                 }

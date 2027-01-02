@@ -3,6 +3,8 @@ package com.saurav.pixelmusic.presentation.screens
 import com.saurav.pixelmusic.presentation.components.expressiveTapColorWave
 
 import com.saurav.pixelmusic.ui.blur.ProgressiveStatusBarHeaderBackdrop
+import com.saurav.pixelmusic.ui.blur.glassRoot
+import com.saurav.pixelmusic.ui.blur.rememberGlassState
 
 import com.saurav.pixelmusic.presentation.navigation.navigateSafely
 
@@ -322,11 +324,13 @@ fun RecentlyPlayedScreen(
                     )
                 }
 
+                val recentlyPlayedGlassState = rememberGlassState()
                 LazyColumn(
                     state = lazyListState,
                     modifier = Modifier
                         .weight(if (isLandscape) 0.55f else 1f)
                         .fillMaxHeight()
+                        .glassRoot(recentlyPlayedGlassState)
                         .scrollMotionBlur(lazyListState, enabled = isMotionBlurEnabled),
                     contentPadding = PaddingValues(
                         top = if (isLandscape) statusBarTopPadding + 12.dp else 0.dp,
@@ -350,7 +354,7 @@ fun RecentlyPlayedScreen(
                                 title = stringResource(R.string.presentation_batch_b_recently_played_title),
                                 subtitle = "${recentlyPlayedSongs.size} songs • ${selectedRange.displayName}",
                                 songs = queueSongs,
-                                headerHeight = 420.dp,
+                                headerHeight = 480.dp,
                                 parallaxOffset = parallaxOffset,
                                 collageAlpha = collageAlpha,
                                 actionsContent = if (recentlyPlayedSongs.isNotEmpty()) {
@@ -553,7 +557,7 @@ fun RecentlyPlayedScreen(
 
         ProgressiveStatusBarHeaderBackdrop(
             extraHeight = 64.dp,
-            alpha = com.saurav.pixelmusic.presentation.components.rememberHeroTopScrimAlpha(lazyListState, heroHeight = 420.dp),
+            alpha = com.saurav.pixelmusic.presentation.components.rememberHeroTopScrimAlpha(lazyListState, heroHeight = 480.dp),
             scrimColor = MaterialTheme.colorScheme.surface,
             modifier = Modifier.align(Alignment.TopCenter)
         )

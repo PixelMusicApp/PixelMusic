@@ -67,6 +67,7 @@ import com.saurav.pixelmusic.presentation.components.MiniPlayerHeight
 import com.saurav.pixelmusic.ui.blur.GlassState
 import com.saurav.pixelmusic.ui.blur.ProgressiveHeaderBackdrop
 import com.saurav.pixelmusic.ui.blur.glassRoot
+import com.saurav.pixelmusic.ui.blur.rememberGlassState
 import com.saurav.pixelmusic.ui.theme.PixelMusicStatusBarStyle
 import kotlin.math.roundToInt
 
@@ -135,12 +136,12 @@ fun AudioLabPage(
             }.map { it.measure(constraints) }
 
             val body = subcompose("body") {
-                val glassState = remember { GlassState() }
+                val glassState = rememberGlassState()
                 Box(Modifier.fillMaxSize().graphicsLayer()) {
                     Column(
                         Modifier
                             .fillMaxSize()
-                            .glassRoot(glassState, isActive = { !scroll.isScrollInProgress })
+                            .glassRoot(glassState)
                             .verticalScroll(scroll)
                     ) {
                         Spacer(Modifier.height(headerDp))

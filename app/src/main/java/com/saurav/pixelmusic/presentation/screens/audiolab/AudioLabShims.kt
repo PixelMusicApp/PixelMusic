@@ -78,6 +78,7 @@ import com.saurav.pixelmusic.R
 import com.saurav.pixelmusic.presentation.components.MiniPlayerHeight
 import com.saurav.pixelmusic.ui.blur.GlassState
 import com.saurav.pixelmusic.ui.blur.ProgressiveHeaderBackdrop
+import com.saurav.pixelmusic.ui.blur.rememberGlassState
 import com.saurav.pixelmusic.ui.blur.glassRoot
 import com.saurav.pixelmusic.ui.theme.PixelMusicStatusBarStyle
 
@@ -193,7 +194,7 @@ internal fun SubSettingsScaffold(
     val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val scrollState = rememberScrollState()
-    val glassState = remember { GlassState() }
+    val glassState = rememberGlassState()
     val blurAlpha = (scrollState.value / 120f).coerceIn(0f, 1f)
     Box(
         modifier = Modifier
@@ -205,7 +206,7 @@ internal fun SubSettingsScaffold(
             modifier = Modifier
                 .widthIn(max = 680.dp)
                 .fillMaxSize()
-                .glassRoot(glassState, isActive = { !scrollState.isScrollInProgress })
+                .glassRoot(glassState)
                 .verticalScroll(scrollState)
                 .padding(top = statusTop + 14.dp, bottom = navBottom + MiniPlayerHeight + 36.dp)
                 .padding(horizontal = 20.dp),
