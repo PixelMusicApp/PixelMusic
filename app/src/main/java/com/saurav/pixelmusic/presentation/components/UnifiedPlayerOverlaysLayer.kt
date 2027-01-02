@@ -176,8 +176,6 @@ internal fun UnifiedPlayerSongInfoLayer(
 
     selectedSongForInfo?.let { staticSong ->
         val context = LocalContext.current
-        val playlistViewModel: PlaylistViewModel = hiltViewModel()
-        val playlistUiState by playlistViewModel.uiState.collectAsStateWithLifecycle()
         val favoriteSongIds by playerViewModel.favoriteSongIds.collectAsStateWithLifecycle()
         val liveSongState by remember(playerViewModel, staticSong.id) {
             playerViewModel.observeSong(staticSong.id).map { it ?: staticSong }.distinctUntilChanged()
@@ -194,6 +192,7 @@ internal fun UnifiedPlayerSongInfoLayer(
         ) {
             SongInfoBottomSheet(
                 song = liveSong,
+                playerViewModel = playerViewModel,
                 isFavorite = liveSong.isFavorite,
                 onToggleFavorite = { playerViewModel.toggleFavoriteSpecificSong(liveSong) },
                 onDismiss = {

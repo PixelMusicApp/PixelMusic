@@ -38,41 +38,37 @@ fun ScreenWrapper(
 
     // Collect without STARTED lifecycle gating so exiting entries (which immediately drop to
     // CREATED while exitTransition/popExitTransition plays) still receive the updated stack
-    // and round their corners instead of staying frozen at the pre-navigation snapshot.
+    // and round their corners on Frame 0 of both forward push and backward pop.
     val visibleEntries by navController.visibleEntries.collectAsState()
     val myEntry = lifecycleOwner as? androidx.navigation.NavBackStackEntry
-    val myIndex = visibleEntries.indexOfFirst { it.id == myEntry?.id }
-    val topIndex = visibleEntries.indexOfLast {
-        it.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
-    }
 
     val currentBackStackEntry by navController.currentBackStackEntryAsState()
     val isNavigationTarget = myEntry != null && currentBackStackEntry?.id == myEntry.id
     val myRoute = myEntry?.destination?.route
+    val targetRoute = currentBackStackEntry?.destination?.route
     val isMainRootScreen = isMainRootRoute(myRoute)
-    val hasVisibleNonMainRootScreen = visibleEntries.any { entry ->
-        entry.destination.route?.let { route -> !isMainRootRoute(route) } == true
-    }
+    val hasVisibleNonMainRootScreen =
+        (targetRoute != null && !isMainRootRoute(targetRoute)) ||
+            visibleEntries.any { entry ->
+                entry.destination.route?.let { route -> !isMainRootRoute(route) } == true
+            }
     val shouldRunDepthEffects = !isMainRootScreen || hasVisibleNonMainRootScreen
 
-    // True when this screen is receding/sitting behind the active top destination
-    val isUnderneath = remember(visibleEntries, myEntry, myIndex, topIndex, isNavigationTarget) {
-        !isNavigationTarget &&
-            myIndex != -1 &&
-            topIndex != -1 &&
-            myIndex < topIndex
-    }
+    // True immediately whenever another destination is the active navigation target
+    // (covers both outgoing forward-push screens and exiting pop screens without relying on
+    // non-reactive Lifecycle.State reads that lag behind forward navigation).
+    val isReceding = myEntry != null && currentBackStackEntry != null && !isNavigationTarget
 
     val depthEasing = remember { CubicBezierEasing(0.25f, 0.1f, 0.25f, 1.0f) }
 
     // Subtle dim overlay and rounded corner recession on the background page when a new screen opens.
-    val targetDim = if (shouldRunDepthEffects && isUnderneath) 0.28f else 0f
+    val targetDim = if (shouldRunDepthEffects && isReceding) 0.28f else 0f
     val dimAlphaState = animateFloatAsState(
         targetValue = targetDim,
         animationSpec = tween(durationMillis = 420, easing = depthEasing),
         label = "dimAlpha"
     )
-    val shouldClipReceding = shouldRunDepthEffects && isUnderneath
+    val shouldClipReceding = shouldRunDepthEffects && isReceding
 
     Box(
         modifier = modifier

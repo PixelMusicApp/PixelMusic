@@ -366,21 +366,23 @@ private fun SheetWindowOrOverlay(
     }
     val overlayHost = LocalBottomSheetOverlayHost.current
     if (overlayHost != null && !isInsideDialogWindow) {
-        val callerLocals = currentCompositionLocalContext
-        val latestOnBack by rememberUpdatedState(onBack)
-        val latestBody by rememberUpdatedState(body)
+        val latestCallerLocals = rememberUpdatedState(currentCompositionLocalContext)
+        val latestOnBack = rememberUpdatedState(onBack)
+        val latestBody = rememberUpdatedState(body)
+        val latestIsDismissing = rememberUpdatedState(isDismissing)
+        val latestShouldDismissOnBackPress = rememberUpdatedState(shouldDismissOnBackPress)
 
-        SideEffect {
+        DisposableEffect(overlayHost, entryId) {
             overlayHost.upsert(entryId) {
-                CompositionLocalProvider(callerLocals) {
-                    BackHandler(enabled = !isDismissing && shouldDismissOnBackPress) {
-                        latestOnBack()
+                CompositionLocalProvider(latestCallerLocals.value) {
+                    BackHandler(
+                        enabled = !latestIsDismissing.value && latestShouldDismissOnBackPress.value
+                    ) {
+                        latestOnBack.value()
                     }
-                    latestBody(false)
+                    latestBody.value(false)
                 }
             }
-        }
-        DisposableEffect(overlayHost, entryId) {
             onDispose {
                 overlayHost.remove(entryId)
             }
@@ -770,10 +772,11 @@ fun SmoothModalBottomSheet(
         )
     }
 
-    // Hold entrance until the sheet is measured and drawn once off-screen so Frame-1
+    // Hold entrance until the sheet is measured and settled off-screen so Frame-1
     // glyph/path rasterization never eats the start of the opening spring.
     LaunchedEffect(Unit) {
         snapshotFlow { sheetHeightPx }.first { it > 0f }
+        withFrameNanos { }
         withFrameNanos { }
         if (!isDismissing && !isDragging) {
             if (!AppMotion.enabled) {
@@ -961,11 +964,17 @@ fun SmoothModalBottomSheet(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .onSizeChanged { size ->
-                    if (size.height > 0) {
-                        dialogHeightPx = size.height.toFloat()
+                .then(
+                    if (floatingOverlayPreviewContent != null) {
+                        Modifier.onSizeChanged { size ->
+                            if (size.height > 0) {
+                                dialogHeightPx = size.height.toFloat()
+                            }
+                        }
+                    } else {
+                        Modifier
                     }
-                }
+                )
                 .imePadding()
         ) {
             val effectivePortraitScrim = if (topPreviewContent != null || floatingOverlayPreviewContent != null) 0.68f else MaxScrimAlpha
