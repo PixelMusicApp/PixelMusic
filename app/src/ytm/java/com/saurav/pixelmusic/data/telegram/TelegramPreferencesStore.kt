@@ -188,7 +188,14 @@ class TelegramPreferencesStore @Inject constructor(
                 }
             )
         }
-        runCatching { indexFile.writeText(arr.toString(), Charsets.UTF_8) }
+        runCatching {
+            val tmpFile = File(indexFile.parentFile, "${indexFile.name}.tmp")
+            tmpFile.writeText(arr.toString(), Charsets.UTF_8)
+            if (!tmpFile.renameTo(indexFile)) {
+                tmpFile.copyTo(indexFile, overwrite = true)
+                tmpFile.delete()
+            }
+        }
         cachedIndex = deduped
         prefs.edit().putInt(KEY_INDEXED_COUNT, deduped.size).apply()
         _indexedTrackCount.value = deduped.size

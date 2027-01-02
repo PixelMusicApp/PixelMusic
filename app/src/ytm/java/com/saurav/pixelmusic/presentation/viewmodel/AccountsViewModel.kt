@@ -223,6 +223,7 @@ class AccountsViewModel @Inject constructor(
                                 saurav.shru.pixelmusic.innertube.YouTube.clearAccountAuthSnapshot()
                                 com.saurav.pixelmusic.data.database.youtube.AppDatabase.clearDownloads(context)
                             }
+                            com.saurav.pixelmusic.data.worker.YouTubeLibrarySyncManager.resetInitialSyncFlag(context)
                             com.saurav.pixelmusic.utils.InnerTubeXPlayer.onAccountSessionChanged()
                         }
                         ExternalServiceAccount.LASTFM -> {

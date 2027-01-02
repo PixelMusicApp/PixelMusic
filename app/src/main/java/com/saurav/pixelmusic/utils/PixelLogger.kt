@@ -42,7 +42,7 @@ object PixelLogger {
         val throwable: Throwable? = null,
     ) {
         fun format(): String {
-            val ts = TS_FORMAT.format(Date(timestampMs))
+            val ts = TS_FORMAT.get()?.format(Date(timestampMs)) ?: timestampMs.toString()
             val head = "$ts $level/${category.shortName} $tag: $message"
             return if (throwable == null) head
             else "$head\n${Log.getStackTraceString(throwable)}"
@@ -53,7 +53,9 @@ object PixelLogger {
     private const val MAX_FILE_BYTES = 2L * 1024L * 1024L
     private const val MAX_ROTATED_FILES = 5
 
-    private val TS_FORMAT = SimpleDateFormat("HH:mm:ss.SSS", Locale.US)
+    private val TS_FORMAT: ThreadLocal<SimpleDateFormat> = ThreadLocal.withInitial {
+        SimpleDateFormat("HH:mm:ss.SSS", Locale.US)
+    }
 
     private val _enabled = MutableStateFlow(false)
     val enabled: StateFlow<Boolean> = _enabled.asStateFlow()
@@ -215,8 +217,11 @@ object PixelLogger {
     private suspend fun drainToFile() {
         for (entry in writeChannel) {
             try {
-                val file = currentLogFile ?: continue
-                if (file.length() >= MAX_FILE_BYTES) rotate()
+                var file = currentLogFile ?: continue
+                if (file.length() >= MAX_FILE_BYTES) {
+                    rotate()
+                    file = currentLogFile ?: continue
+                }
                 file.appendText(entry.format() + "\n")
             } catch (_: Throwable) {
                 // never crash the logger
@@ -227,13 +232,16 @@ object PixelLogger {
     private suspend fun rotate() = withContext(Dispatchers.IO) {
         val dir = logDir ?: return@withContext
         val current = currentLogFile ?: return@withContext
-        for (i in MAX_ROTATED_FILES - 1 downTo 1) {
-            val from = File(dir, if (i == 1) "pixelmusic.log" else "pixelmusic.$i.log")
-            val to = File(dir, if (i == 1) "pixelmusic.2.log" else "pixelmusic.${i + 1}.log")
-            if (from.exists()) from.renameTo(to)
-        }
         val oldest = File(dir, "pixelmusic.${MAX_ROTATED_FILES}.log")
         if (oldest.exists()) oldest.delete()
+        for (i in MAX_ROTATED_FILES - 1 downTo 1) {
+            val from = File(dir, "pixelmusic.$i.log")
+            val to = File(dir, "pixelmusic.${i + 1}.log")
+            if (from.exists()) from.renameTo(to)
+        }
+        if (current.exists()) {
+            current.renameTo(File(dir, "pixelmusic.1.log"))
+        }
         currentLogFile = File(dir, "pixelmusic.log")
     }
 

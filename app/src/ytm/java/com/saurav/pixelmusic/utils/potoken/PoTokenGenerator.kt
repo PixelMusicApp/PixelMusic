@@ -19,6 +19,7 @@ class PoTokenGenerator(context: Context) {
     private val applicationContext = context.applicationContext
 
     private val webViewSupported by lazy { runCatching { CookieManager.getInstance() }.isSuccess }
+    @Volatile
     private var webViewBadImpl = false // whether the system has a bad WebView implementation
 
     private val webPoTokenGenLock = Mutex()
@@ -27,8 +28,7 @@ class PoTokenGenerator(context: Context) {
     private var webPoTokenStreamingPot: String? = null
     private var webPoTokenGenerator: PoTokenWebView? = null
 
-    @Volatile
-    private var consecutiveFailures = 0
+    private val consecutiveFailures = java.util.concurrent.atomic.AtomicInteger(0)
 
     @Volatile
     private var backoffUntilElapsedMs = 0L
@@ -54,7 +54,7 @@ class PoTokenGenerator(context: Context) {
             withTimeout(POTOKEN_TIMEOUT_MS) {
                 getWebClientPoToken(videoId, effectiveSessionId, forceRecreate = false)
             }.also {
-                consecutiveFailures = 0
+                consecutiveFailures.set(0)
                 backoffUntilElapsedMs = 0L
             }
         } catch (e: TimeoutCancellationException) {
@@ -80,8 +80,7 @@ class PoTokenGenerator(context: Context) {
     }
 
     private fun recordFailure() {
-        val failures = consecutiveFailures + 1
-        consecutiveFailures = failures
+        val failures = consecutiveFailures.incrementAndGet()
         val delayMs = when (failures) {
             1 -> 10_000L
             2 -> 30_000L
@@ -186,6 +185,8 @@ class PoTokenGenerator(context: Context) {
 
         val playerPot = try {
             poTokenGenerator.generatePoToken(videoId)
+        } catch (e: CancellationException) {
+            throw e
         } catch (t: Throwable) {
             Timber.tag(TAG).e("Exception while generating player poToken: ${t::class.simpleName}")
 

@@ -66,6 +66,13 @@ class YouTubeLibrarySyncManager @Inject constructor(
         private const val BROWSE_LIBRARY_PLAYLISTS = "FEmusic_liked_playlists"
         private const val BROWSE_SAVED_PODCASTS = "FEmusic_library_non_music_audio_list"
         private const val SQL_CHUNK_SIZE = 450
+
+        fun resetInitialSyncFlag(context: Context) {
+            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .remove(KEY_INITIAL_SYNC_DONE)
+                .apply()
+        }
     }
 
     private suspend fun hasCompletedInitialSync(): Boolean {

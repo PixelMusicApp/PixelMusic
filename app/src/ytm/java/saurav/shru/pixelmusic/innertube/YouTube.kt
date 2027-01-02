@@ -2778,7 +2778,8 @@ suspend fun artist(browseId: String): Result<ArtistPage> = runCatching {
         val playlistPanelRenderer = response.continuationContents?.playlistPanelContinuation
             ?: response.contents?.singleColumnMusicWatchNextResultsRenderer?.tabbedRenderer
                 ?.watchNextTabbedResultsRenderer?.tabs?.getOrNull(0)?.tabRenderer?.content?.musicQueueRenderer
-                ?.content?.playlistPanelRenderer!!
+                ?.content?.playlistPanelRenderer
+            ?: error("Missing playlistPanelRenderer in NextResponse")
         val title = response.contents?.singleColumnMusicWatchNextResultsRenderer?.tabbedRenderer
             ?.watchNextTabbedResultsRenderer?.tabs?.getOrNull(0)?.tabRenderer?.content?.musicQueueRenderer
             ?.header?.musicQueueHeaderRenderer?.subtitle?.runs?.firstOrNull()?.text
@@ -2806,7 +2807,7 @@ suspend fun artist(browseId: String): Result<ArtistPage> = runCatching {
                     tabTitle.contains("related") || tabBrowseId.startsWith("FEmusic_related")
                 }?.tabRenderer?.endpoint?.browseEndpoint ?: watchTabs.getOrNull(2)?.tabRenderer?.endpoint?.browseEndpoint
 
-                return@runCatching next(watchPlaylistEndpoint).getOrThrow().let { result ->
+                return@runCatching next(watchPlaylistEndpoint, followAutomixPreview = false).getOrThrow().let { result ->
                     result.copy(
                         title = title,
                         items = songs + result.items,
@@ -2891,13 +2892,26 @@ suspend fun artist(browseId: String): Result<ArtistPage> = runCatching {
 
     suspend fun transcript(videoId: String): Result<String> = runCatching {
         val response = innerTube.getTranscript(WEB, videoId).body<GetTranscriptResponse>()
-        response.actions?.firstOrNull()?.updateEngagementPanelAction?.content?.transcriptRenderer?.body?.transcriptBodyRenderer?.cueGroups?.joinToString(separator = "\n") { group ->
-            val time = group.transcriptCueGroupRenderer.cues[0].transcriptCueRenderer.startOffsetMs
-            val text = group.transcriptCueGroupRenderer.cues[0].transcriptCueRenderer.cue.simpleText
+        val cueGroups = response.actions?.firstOrNull()
+            ?.updateEngagementPanelAction?.content?.transcriptRenderer
+            ?.body?.transcriptBodyRenderer?.cueGroups
+            ?: error("Transcript not available")
+        cueGroups.mapNotNull { group ->
+            val cueRenderer = group.transcriptCueGroupRenderer.cues.firstOrNull()?.transcriptCueRenderer
+                ?: return@mapNotNull null
+            val time = cueRenderer.startOffsetMs
+            val text = cueRenderer.cue.simpleText
                 .trim('♪')
                 .trim(' ')
-            "[%02d:%02d.%03d]$text".format(time / 60000, (time / 1000) % 60, time % 1000)
-        }!!
+            String.format(
+                java.util.Locale.US,
+                "[%02d:%02d.%03d]%s",
+                time / 60000,
+                (time / 1000) % 60,
+                time % 1000,
+                text
+            )
+        }.joinToString(separator = "\n")
     }
 
     suspend fun visitorData(): Result<String> = runCatching {

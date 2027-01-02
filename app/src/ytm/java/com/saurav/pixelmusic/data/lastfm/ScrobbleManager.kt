@@ -110,6 +110,8 @@ class ScrobbleManager(
         scrobbleTimerStartedAt = System.currentTimeMillis()
         scrobbleJob = scope.launch {
             delay(scrobbleRemainingMillis)
+            scrobbleRemainingMillis = 0L
+            scrobbleTimerStartedAt = 0L
             if (hasAnyScrobblerEnabled()) {
                 scrobbleSong(mediaItem, durationMs)
             }
@@ -134,6 +136,8 @@ class ScrobbleManager(
         scrobbleTimerStartedAt = System.currentTimeMillis()
         scrobbleJob = scope.launch {
             delay(scrobbleRemainingMillis)
+            scrobbleRemainingMillis = 0L
+            scrobbleTimerStartedAt = 0L
             if (hasAnyScrobblerEnabled()) {
                 scrobbleSong(mediaItem, currentDurationMs)
             }
