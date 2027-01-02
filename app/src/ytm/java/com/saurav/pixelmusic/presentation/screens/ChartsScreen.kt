@@ -102,6 +102,8 @@ import com.saurav.pixelmusic.presentation.navigation.Screen
 import com.saurav.pixelmusic.presentation.navigation.navigateSafely
 import com.saurav.pixelmusic.presentation.viewmodel.PlayerViewModel
 import com.saurav.pixelmusic.ui.blur.ProgressiveStatusBarHeaderBackdrop
+import com.saurav.pixelmusic.ui.blur.glassRoot
+import com.saurav.pixelmusic.ui.blur.rememberGlassState
 import com.saurav.pixelmusic.ui.modifiers.scrollMotionBlur
 import com.saurav.pixelmusic.ui.theme.GoogleSansRounded
 import kotlinx.coroutines.Dispatchers
@@ -158,6 +160,7 @@ fun ChartsScreen(
     val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
+    val chartsGlassState = rememberGlassState()
     val pullRefreshState = rememberPullToRefreshState()
 
     fun loadCharts(countryCode: String?, refresh: Boolean = false) {
@@ -314,6 +317,7 @@ fun ChartsScreen(
                             modifier = Modifier
                                 .weight(if (isLandscape) 0.55f else 1f)
                                 .fillMaxHeight()
+                                .glassRoot(chartsGlassState)
                                 .scrollMotionBlur(listState, enabled = isMotionBlurEnabled),
                             contentPadding = PaddingValues(
                                 top = if (isLandscape) statusBarTop + 12.dp else 0.dp,
@@ -342,7 +346,7 @@ fun ChartsScreen(
                                         subtitle = subtitleText,
                                         songs = emptyList(),
                                         artworkUriOverride = heroArtwork,
-                                        headerHeight = 380.dp,
+                                        headerHeight = 450.dp,
                                         parallaxOffset = parallaxOffset,
                                         collageAlpha = collageAlpha,
                                         trailingAction = {
@@ -634,8 +638,9 @@ fun ChartsScreen(
 
         ProgressiveStatusBarHeaderBackdrop(
             extraHeight = 64.dp,
-            alpha = com.saurav.pixelmusic.presentation.components.rememberHeroTopScrimAlpha(listState, heroHeight = 380.dp),
+            alpha = com.saurav.pixelmusic.presentation.components.rememberHeroTopScrimAlpha(listState, heroHeight = 450.dp),
             scrimColor = MaterialTheme.colorScheme.surface,
+            glassState = chartsGlassState,
             modifier = Modifier.align(Alignment.TopCenter)
         )
 

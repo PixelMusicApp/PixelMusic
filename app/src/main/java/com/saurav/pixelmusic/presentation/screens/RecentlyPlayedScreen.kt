@@ -276,6 +276,7 @@ fun RecentlyPlayedScreen(
             .fillMaxSize()
             .background(backgroundBrush)
     ) {
+        val recentlyPlayedGlassState = rememberGlassState()
         val isLoaded = if (playerViewModel.editionHooks.hasYoutubeLoginCookie()) ytHistorySongs != null && recentlyPlayedSourceSongs != null else recentlyPlayedSourceSongs != null
         if (!isLoaded) {
             Box(
@@ -324,7 +325,6 @@ fun RecentlyPlayedScreen(
                     )
                 }
 
-                val recentlyPlayedGlassState = rememberGlassState()
                 LazyColumn(
                     state = lazyListState,
                     modifier = Modifier
@@ -559,6 +559,7 @@ fun RecentlyPlayedScreen(
             extraHeight = 64.dp,
             alpha = com.saurav.pixelmusic.presentation.components.rememberHeroTopScrimAlpha(lazyListState, heroHeight = 480.dp),
             scrimColor = MaterialTheme.colorScheme.surface,
+            glassState = recentlyPlayedGlassState,
             modifier = Modifier.align(Alignment.TopCenter)
         )
 

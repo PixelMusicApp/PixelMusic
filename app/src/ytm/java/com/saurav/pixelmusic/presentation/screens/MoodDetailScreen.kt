@@ -86,6 +86,8 @@ import com.saurav.pixelmusic.presentation.navigation.Screen
 import com.saurav.pixelmusic.presentation.navigation.navigateSafely
 import com.saurav.pixelmusic.presentation.viewmodel.PlayerViewModel
 import com.saurav.pixelmusic.ui.blur.ProgressiveStatusBarHeaderBackdrop
+import com.saurav.pixelmusic.ui.blur.glassRoot
+import com.saurav.pixelmusic.ui.blur.rememberGlassState
 import com.saurav.pixelmusic.ui.modifiers.scrollMotionBlur
 import com.saurav.pixelmusic.ui.theme.GoogleSansRounded
 import kotlinx.coroutines.Dispatchers
@@ -129,6 +131,7 @@ fun MoodDetailScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
+    val moodGlassState = rememberGlassState()
     val pullRefreshState = rememberPullToRefreshState()
     val isMotionBlurEnabled by playerViewModel.userPreferencesRepository.uiMotionBlurEnabledFlow
         .collectAsStateWithLifecycle(initialValue = false)
@@ -319,6 +322,7 @@ fun MoodDetailScreen(
                             modifier = Modifier
                                 .weight(if (isLandscape) 0.55f else 1f)
                                 .fillMaxHeight()
+                                .glassRoot(moodGlassState)
                                 .scrollMotionBlur(listState, enabled = isMotionBlurEnabled),
                             contentPadding = PaddingValues(
                                 top = if (isLandscape) statusBarTop + 12.dp else 0.dp,
@@ -347,7 +351,7 @@ fun MoodDetailScreen(
                                         subtitle = subtitleText,
                                         songs = emptyList(),
                                         artworkUriOverride = heroArtwork,
-                                        headerHeight = 380.dp,
+                                        headerHeight = 450.dp,
                                         parallaxOffset = parallaxOffset,
                                         collageAlpha = collageAlpha,
                                         trailingAction = {
@@ -551,8 +555,9 @@ fun MoodDetailScreen(
 
         ProgressiveStatusBarHeaderBackdrop(
             extraHeight = 64.dp,
-            alpha = com.saurav.pixelmusic.presentation.components.rememberHeroTopScrimAlpha(listState, heroHeight = 380.dp),
+            alpha = com.saurav.pixelmusic.presentation.components.rememberHeroTopScrimAlpha(listState, heroHeight = 450.dp),
             scrimColor = MaterialTheme.colorScheme.surface,
+            glassState = moodGlassState,
             modifier = Modifier.align(Alignment.TopCenter)
         )
 

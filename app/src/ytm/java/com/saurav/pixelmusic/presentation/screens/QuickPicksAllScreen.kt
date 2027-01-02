@@ -266,7 +266,7 @@ fun QuickPicksAllScreen(
                     // Expressive Hero Collage Header (draw-phase parallax & alpha to avoid per-pixel recomposition)
                     item(key = "qp_header") {
                         qpHeaderContent(
-                            420.dp,
+                            480.dp,
                             {
                                 if (listState.firstVisibleItemIndex == 0) listState.firstVisibleItemScrollOffset * 0.45f else 0f
                             },
@@ -519,7 +519,7 @@ private fun QuickPicksTopScrim(
 ) {
     ProgressiveStatusBarHeaderBackdrop(
         extraHeight = 64.dp,
-        alpha = com.saurav.pixelmusic.presentation.components.rememberHeroTopScrimAlpha(listState, heroHeight = 420.dp),
+        alpha = com.saurav.pixelmusic.presentation.components.rememberHeroTopScrimAlpha(listState, heroHeight = 480.dp),
         scrimColor = MaterialTheme.colorScheme.surface,
         glassState = glassState,
         modifier = modifier

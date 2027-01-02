@@ -464,7 +464,7 @@ fun DailyMixScreen(
                                     (1f - (lazyListState.firstVisibleItemScrollOffset / 520f)).coerceIn(0f, 1f)
                                 }
                             }
-                            dmHeaderContent(420.dp, parallaxOffset, collageAlpha)
+                            dmHeaderContent(480.dp, parallaxOffset, collageAlpha)
                         }
                     }
 
@@ -545,7 +545,7 @@ fun DailyMixScreen(
 
         ProgressiveStatusBarHeaderBackdrop(
             extraHeight = 60.dp,
-            alpha = com.saurav.pixelmusic.presentation.components.rememberHeroTopScrimAlpha(lazyListState, heroHeight = 420.dp),
+            alpha = com.saurav.pixelmusic.presentation.components.rememberHeroTopScrimAlpha(lazyListState, heroHeight = 480.dp),
             scrimColor = MaterialTheme.colorScheme.surfaceContainerLowest,
             glassState = dailyMixGlassState,
             modifier = Modifier.align(Alignment.TopCenter)

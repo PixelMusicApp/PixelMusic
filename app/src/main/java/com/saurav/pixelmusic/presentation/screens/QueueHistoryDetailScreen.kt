@@ -329,7 +329,7 @@ fun QueueHistoryDetailScreen(
                                     (1f - (lazyListState.firstVisibleItemScrollOffset / 520f)).coerceIn(0f, 1f)
                                 }
                             }
-                            headerContent(420.dp, parallaxOffset, collageAlpha)
+                            headerContent(480.dp, parallaxOffset, collageAlpha)
                         }
                     }
 
@@ -420,7 +420,7 @@ fun QueueHistoryDetailScreen(
 
         ProgressiveStatusBarHeaderBackdrop(
             extraHeight = 60.dp,
-            alpha = rememberHeroTopScrimAlpha(lazyListState, heroHeight = 420.dp),
+            alpha = rememberHeroTopScrimAlpha(lazyListState, heroHeight = 480.dp),
             scrimColor = MaterialTheme.colorScheme.surfaceContainerLowest,
             glassState = detailGlassState,
             modifier = Modifier.align(Alignment.TopCenter),

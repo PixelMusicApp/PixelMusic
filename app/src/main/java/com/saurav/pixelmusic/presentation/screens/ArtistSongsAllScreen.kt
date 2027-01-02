@@ -79,6 +79,8 @@ import com.saurav.pixelmusic.presentation.viewmodel.ArtistDetailViewModel
 import com.saurav.pixelmusic.presentation.viewmodel.PlayerViewModel
 import com.saurav.pixelmusic.presentation.viewmodel.PlaylistViewModel
 import com.saurav.pixelmusic.ui.blur.ProgressiveStatusBarHeaderBackdrop
+import com.saurav.pixelmusic.ui.blur.glassRoot
+import com.saurav.pixelmusic.ui.blur.rememberGlassState
 import com.saurav.pixelmusic.ui.modifiers.scrollMotionBlur
 import com.saurav.pixelmusic.ui.theme.GoogleSansRounded
 import com.saurav.pixelmusic.ui.theme.LocalPixelMusicDarkTheme
@@ -130,6 +132,7 @@ fun ArtistSongsAllScreen(
     }
 
     val listState = rememberLazyListState()
+    val artistSongsGlassState = rememberGlassState()
     val shouldLoadMore = remember {
         derivedStateOf {
             val layoutInfo = listState.layoutInfo
@@ -232,6 +235,7 @@ fun ArtistSongsAllScreen(
                             modifier = Modifier
                                 .weight(if (isLandscape) 0.55f else 1f)
                                 .fillMaxHeight()
+                                .glassRoot(artistSongsGlassState)
                                 .scrollMotionBlur(listState, enabled = isMotionBlurEnabled),
                             contentPadding = PaddingValues(
                                 top = if (isLandscape) statusBarTopPadding + 12.dp else 0.dp,
@@ -261,7 +265,7 @@ fun ArtistSongsAllScreen(
                                         songs = uiState.popularSongsAll,
                                         artworkUriOverride = uiState.effectiveImageUrl,
                                         lockToSingleArtwork = true,
-                                        headerHeight = 300.dp,
+                                        headerHeight = 380.dp,
                                         parallaxOffset = parallaxOffset,
                                         collageAlpha = collageAlpha
                                     )
@@ -394,8 +398,9 @@ fun ArtistSongsAllScreen(
 
             ProgressiveStatusBarHeaderBackdrop(
                 extraHeight = 64.dp,
-                alpha = com.saurav.pixelmusic.presentation.components.rememberHeroTopScrimAlpha(listState),
+                alpha = com.saurav.pixelmusic.presentation.components.rememberHeroTopScrimAlpha(listState, heroHeight = 380.dp),
                 scrimColor = MaterialTheme.colorScheme.surface,
+                glassState = artistSongsGlassState,
                 modifier = Modifier.align(Alignment.TopCenter)
             )
 

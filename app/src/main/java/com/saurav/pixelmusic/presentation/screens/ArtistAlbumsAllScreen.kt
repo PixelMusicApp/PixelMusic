@@ -67,6 +67,8 @@ import com.saurav.pixelmusic.presentation.navigation.navigateSafely
 import com.saurav.pixelmusic.presentation.viewmodel.ArtistAlbumSection
 import com.saurav.pixelmusic.presentation.viewmodel.ArtistDetailViewModel
 import com.saurav.pixelmusic.ui.blur.ProgressiveStatusBarHeaderBackdrop
+import com.saurav.pixelmusic.ui.blur.glassRoot
+import com.saurav.pixelmusic.ui.blur.rememberGlassState
 import com.saurav.pixelmusic.ui.modifiers.scrollMotionBlur
 import com.saurav.pixelmusic.ui.theme.GoogleSansRounded
 import com.saurav.pixelmusic.ui.theme.LocalPixelMusicDarkTheme
@@ -136,6 +138,7 @@ fun ArtistAlbumsAllScreen(
     val systemNavBarInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val statusBarTopPadding = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val artistAlbumsGlassState = rememberGlassState()
 
     MaterialTheme(
         colorScheme = baseColorScheme,
@@ -216,6 +219,7 @@ fun ArtistAlbumsAllScreen(
                             modifier = Modifier
                                 .weight(if (isLandscape) 0.55f else 1f)
                                 .fillMaxHeight()
+                                .glassRoot(artistAlbumsGlassState)
                                 .scrollMotionBlur(listState, enabled = isMotionBlurEnabled),
                             contentPadding = PaddingValues(
                                 top = if (isLandscape) statusBarTopPadding + 12.dp else 0.dp,
@@ -245,7 +249,7 @@ fun ArtistAlbumsAllScreen(
                                         songs = uiState.songs,
                                         artworkUriOverride = heroArt,
                                         lockToSingleArtwork = true,
-                                        headerHeight = 300.dp,
+                                        headerHeight = 380.dp,
                                         parallaxOffset = parallaxOffset,
                                         collageAlpha = collageAlpha
                                     )
@@ -314,8 +318,9 @@ fun ArtistAlbumsAllScreen(
 
             ProgressiveStatusBarHeaderBackdrop(
                 extraHeight = 64.dp,
-                alpha = com.saurav.pixelmusic.presentation.components.rememberHeroTopScrimAlpha(listState),
+                alpha = com.saurav.pixelmusic.presentation.components.rememberHeroTopScrimAlpha(listState, heroHeight = 380.dp),
                 scrimColor = MaterialTheme.colorScheme.surface,
+                glassState = artistAlbumsGlassState,
                 modifier = Modifier.align(Alignment.TopCenter)
             )
 
