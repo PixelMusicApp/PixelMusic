@@ -104,6 +104,8 @@ class GroqAiClient(private val apiKey: String) : AiClient {
                             requestedModel = resolvedModel
                         )
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 throw AiProviderSupport.wrapThrowable("Groq", e, resolvedModel)
             }
@@ -161,6 +163,8 @@ class GroqAiClient(private val apiKey: String) : AiClient {
                     }
                     result
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 throw AiProviderSupport.wrapThrowable("Groq", e)
             }
@@ -177,6 +181,8 @@ class GroqAiClient(private val apiKey: String) : AiClient {
                     .build()
                 
                 client.newCall(request).execute().use { it.isSuccessful }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 false
             }

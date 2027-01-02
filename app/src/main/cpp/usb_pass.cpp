@@ -195,10 +195,14 @@ public:
     bool implicit() const { return plan.implicitInterface >= 0 && plan.implicitEndpoint >= 0 && plan.implicitFrameBytes > 0; }
 
     bool configure(const Plan &p) {
+        if (p.rate <= 0 || p.rate > 768000 || p.channels <= 0 || p.channels > 8 ||
+            p.subslot <= 0 || p.subslot > 4 || p.interval < 1 || p.interval > 16 || p.maxPacket <= 0) {
+            return false;
+        }
         uint32_t period = (highSpeed ? 125u : 1000u) << (p.interval - 1);
         double perPacket = static_cast<double>(p.rate) * period / 1e6;
         size_t bytes = static_cast<size_t>(p.channels) * p.subslot;
-        if ((static_cast<size_t>(std::ceil(perPacket)) + 1) * bytes > static_cast<size_t>(p.maxPacket)) return false;
+        if (bytes == 0 || (static_cast<size_t>(std::ceil(perPacket)) + 1) * bytes > static_cast<size_t>(p.maxPacket)) return false;
         if (p.sourceChannels < 1 || p.sourceChannels > p.channels) return false;
         bool follows = p.implicitInterface >= 0 && p.implicitEndpoint >= 0;
         if (!claim(p.control) || !claim(p.streaming)) return false;
@@ -256,7 +260,7 @@ public:
     }
 
     void readCapture(const Slot &slot) {
-        if (!slot.ok) return;
+        if (!slot.ok || slot.packets <= 0 || plan.implicitFrameBytes <= 0 || capturePeriodUs == 0) return;
         size_t bytes = 0;
         for (int i = 0; i < slot.packets; ++i) bytes += slot.actual[i];
         if (bytes == 0) return;
@@ -503,23 +507,35 @@ Java_com_saurav_pixelmusic_audiolab_audio_pass_PassNative_usbOpen(JNIEnv *env, j
 
 JNIEXPORT jint JNICALL
 Java_com_saurav_pixelmusic_audiolab_audio_pass_PassNative_usbChosen(JNIEnv *, jobject, jlong handle) {
-    return streamOf(handle)->chosen;
+    Stream *s = streamOf(handle);
+    return s ? s->chosen : -1;
 }
 
 JNIEXPORT jint JNICALL
 Java_com_saurav_pixelmusic_audiolab_audio_pass_PassNative_usbCapacity(JNIEnv *, jobject, jlong handle) {
     Stream *s = streamOf(handle);
+    if (!s || s->frameBytes == 0) return 0;
     return static_cast<jint>(s->ring.size() / s->frameBytes);
 }
 
 JNIEXPORT jint JNICALL
 Java_com_saurav_pixelmusic_audiolab_audio_pass_PassNative_usbWrite(JNIEnv *env, jobject, jlong handle, jobject buffer, jint offset, jint length) {
     Stream *s = streamOf(handle);
-    auto *data = static_cast<uint8_t *>(env->GetDirectBufferAddress(buffer));
-    if (!data) {
-        throwState(env, "not a direct buffer");
+    if (!s) {
+        throwState(env, "usb stream is closed");
         return 0;
     }
+    if (!buffer || offset < 0 || length < 0) {
+        throwState(env, "invalid buffer bounds");
+        return 0;
+    }
+    auto *data = static_cast<uint8_t *>(env->GetDirectBufferAddress(buffer));
+    jlong capacity = env->GetDirectBufferCapacity(buffer);
+    if (!data || capacity < 0 || static_cast<jlong>(offset) + static_cast<jlong>(length) > capacity) {
+        throwState(env, "not a valid direct buffer");
+        return 0;
+    }
+    if (length == 0 || s->sourceBytes == 0 || s->frameBytes == 0 || s->ring.empty()) return 0;
     std::lock_guard<std::mutex> guard(s->lock);
     if (!s->error.empty()) {
         throwState(env, s->error.c_str());
@@ -548,6 +564,10 @@ Java_com_saurav_pixelmusic_audiolab_audio_pass_PassNative_usbWrite(JNIEnv *env, 
 JNIEXPORT void JNICALL
 Java_com_saurav_pixelmusic_audiolab_audio_pass_PassNative_usbPlay(JNIEnv *env, jobject, jlong handle, jboolean playing) {
     Stream *s = streamOf(handle);
+    if (!s) {
+        throwState(env, "usb stream is closed");
+        return;
+    }
     std::lock_guard<std::mutex> guard(s->lock);
     if (!s->error.empty()) {
         throwState(env, s->error.c_str());
@@ -559,6 +579,7 @@ Java_com_saurav_pixelmusic_audiolab_audio_pass_PassNative_usbPlay(JNIEnv *env, j
 JNIEXPORT void JNICALL
 Java_com_saurav_pixelmusic_audiolab_audio_pass_PassNative_usbFlush(JNIEnv *, jobject, jlong handle) {
     Stream *s = streamOf(handle);
+    if (!s) return;
     std::lock_guard<std::mutex> guard(s->lock);
     s->playing = false;
     s->ringStart = 0;
@@ -572,6 +593,10 @@ Java_com_saurav_pixelmusic_audiolab_audio_pass_PassNative_usbFlush(JNIEnv *, job
 JNIEXPORT jlong JNICALL
 Java_com_saurav_pixelmusic_audiolab_audio_pass_PassNative_usbPlayed(JNIEnv *env, jobject, jlong handle) {
     Stream *s = streamOf(handle);
+    if (!s) {
+        throwState(env, "usb stream is closed");
+        return 0;
+    }
     std::lock_guard<std::mutex> guard(s->lock);
     if (!s->error.empty()) {
         throwState(env, s->error.c_str());
@@ -583,18 +608,28 @@ Java_com_saurav_pixelmusic_audiolab_audio_pass_PassNative_usbPlayed(JNIEnv *env,
 JNIEXPORT jint JNICALL
 Java_com_saurav_pixelmusic_audiolab_audio_pass_PassNative_usbControl(JNIEnv *env, jobject, jlong handle, jint type, jint request, jint value, jint index, jbyteArray data) {
     Stream *s = streamOf(handle);
+    if (!s || !data) return -1;
     jsize length = env->GetArrayLength(data);
+    if (length < 0 || length > 65535) return -1;
     std::vector<uint8_t> bytes(static_cast<size_t>(length));
-    env->GetByteArrayRegion(data, 0, length, reinterpret_cast<jbyte *>(bytes.data()));
+    if (length > 0) {
+        env->GetByteArrayRegion(data, 0, length, reinterpret_cast<jbyte *>(bytes.data()));
+    }
     int result = s->control(static_cast<uint8_t>(type), static_cast<uint8_t>(request), static_cast<uint16_t>(value),
                             static_cast<uint16_t>(index), bytes.data(), static_cast<uint16_t>(length));
-    if (result > 0 && (type & 0x80)) env->SetByteArrayRegion(data, 0, result, reinterpret_cast<const jbyte *>(bytes.data()));
+    if (result > 0 && (type & 0x80)) {
+        jsize copyLen = static_cast<jsize>(std::min<int>(result, static_cast<int>(length)));
+        if (copyLen > 0) {
+            env->SetByteArrayRegion(data, 0, copyLen, reinterpret_cast<const jbyte *>(bytes.data()));
+        }
+    }
     return result;
 }
 
 JNIEXPORT void JNICALL
 Java_com_saurav_pixelmusic_audiolab_audio_pass_PassNative_usbClose(JNIEnv *, jobject, jlong handle) {
     Stream *s = streamOf(handle);
+    if (!s) return;
     s->close();
     if (!s->hasLeakedInFlightUrbs) {
         delete s;

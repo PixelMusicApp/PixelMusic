@@ -52,6 +52,7 @@ object InnerTubeXPlayer {
     private var applicationContext: Context? = null
 
     @Volatile
+    @Volatile
     private var currentBundle: ExtractionBundle? = null
 
     @Volatile
@@ -63,7 +64,7 @@ object InnerTubeXPlayer {
 
     private var httpClient = createHttpClient()
     private var innerTubeX = com.metrolist.innertubex.InnerTube(httpClient)
-    private var transportGeneration = 0L
+    private val transportGeneration = java.util.concurrent.atomic.AtomicLong(0L)
 
     @Synchronized
     fun initialize(context: Context) {
@@ -253,7 +254,7 @@ object InnerTubeXPlayer {
         scopedVisitorData = null
         streamClientFailures.clear()
         lastSessionRefreshElapsedMs.set(0L)
-        transportGeneration += 1L
+        transportGeneration.incrementAndGet()
     }
 
     suspend fun refreshAfterStreamRejection(): Boolean = bundle().cipherService.refreshAfterStreamRejection()
@@ -288,8 +289,7 @@ object InnerTubeXPlayer {
         }
         YouTube.restoreAccountAuthSnapshotIfNeeded()
         bundleMutex.withLock {
-            transportGeneration += 1L
-            runCatching { currentBundle?.cipherService?.dispose() }
+            transportGeneration.incrementAndGet()
             currentBundle = null
         }
     }
@@ -307,10 +307,11 @@ object InnerTubeXPlayer {
     }
 
     private suspend fun bundle(): ExtractionBundle {
-        val currentGen = transportGeneration
+        val currentGen = transportGeneration.get()
         currentBundle?.takeIf { it.transportGeneration == currentGen }?.let { return it }
         return bundleMutex.withLock {
-            if (currentBundle != null && currentBundle!!.transportGeneration == transportGeneration) {
+            val lockedGen = transportGeneration.get()
+            if (currentBundle != null && currentBundle!!.transportGeneration == lockedGen) {
                 return@withLock currentBundle!!
             }
             try {

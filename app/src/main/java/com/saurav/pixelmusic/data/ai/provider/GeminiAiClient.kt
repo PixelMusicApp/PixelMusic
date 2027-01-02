@@ -227,6 +227,8 @@ class GeminiAiClient(private val apiKey: String) : AiClient {
 
                 tokens ?: fallback
             }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (_: Exception) {
             fallback
         }
@@ -262,6 +264,8 @@ class GeminiAiClient(private val apiKey: String) : AiClient {
                     }
                     models
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 throw AiProviderSupport.wrapThrowable("Gemini", e)
             }
@@ -273,6 +277,8 @@ class GeminiAiClient(private val apiKey: String) : AiClient {
                 val url = "$BASE_URL/models?key=${apiKey.trim()}"
                 val request = Request.Builder().url(url).get().build()
                 httpClient.newCall(request).execute().use { it.isSuccessful }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (_: Exception) {
                 false
             }

@@ -62,7 +62,16 @@ import kotlin.io.encoding.ExperimentalEncodingApi
  */
 @OptIn(ExperimentalEncodingApi::class)
 class InnerTube {
+    private val clientLock = Any()
+
+    @Volatile
     private var httpClient = createClient()
+
+    private fun recreateClient() {
+        synchronized(clientLock) {
+            httpClient = createClient()
+        }
+    }
 
     // Do not force gl from Locale.getDefault().country (most Android phones use en-US even outside the US,
     // which forces US recommendations and overrides real IP/account geolocation). Leave gl = null by default
@@ -98,22 +107,19 @@ class InnerTube {
     var proxy: Proxy? = null
         set(value) {
             field = value
-            httpClient.close()
-            httpClient = createClient()
+            recreateClient()
         }
 
     var proxyUsername: String? = null
         set(value) {
             field = value
-            httpClient.close()
-            httpClient = createClient()
+            recreateClient()
         }
 
     var proxyPassword: String? = null
         set(value) {
             field = value
-            httpClient.close()
-            httpClient = createClient()
+            recreateClient()
         }
 
     private fun safelyGetInetAddress(host: String): InetAddress? {
@@ -196,8 +202,7 @@ class InnerTube {
     }
         set(value) {
             field = value
-            httpClient.close()
-            httpClient = createClient()
+            recreateClient()
         }
 
     var useLoginForBrowse: Boolean = false

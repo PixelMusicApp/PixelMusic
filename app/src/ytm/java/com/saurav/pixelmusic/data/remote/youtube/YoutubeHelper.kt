@@ -110,8 +110,10 @@ object YoutubeHelper {
         }
     }
 
+    private const val MAX_CONTINUATION_PAGES = 40
+
     fun getBestThumbnailUrl(thumbnailElement: JsonElement): String {
-        val url = thumbnailElement.jsonObject["musicThumbnailRenderer"]?.jsonObject?.get("thumbnail")?.jsonObject?.get("thumbnails")?.jsonArray?.last()?.jsonObject?.get("url")?.jsonPrimitive?.contentOrNull ?: ""
+        val url = thumbnailElement.jsonObject["musicThumbnailRenderer"]?.jsonObject?.get("thumbnail")?.jsonObject?.get("thumbnails")?.jsonArray?.lastOrNull()?.jsonObject?.get("url")?.jsonPrimitive?.contentOrNull ?: ""
         return upgradeThumbnailUrlToHighQuality(url)
     }
 
@@ -147,40 +149,49 @@ object YoutubeHelper {
 
     fun extractPlaylists(jsonString: String, settings: UmihiSettings): List<PlaylistInfo> {
         val playlistInfos = mutableListOf<PlaylistInfo>()
-        try {
-            val root = Json.parseToJsonElement(jsonString)
-            val items = mutableListOf<JsonObject>()
-            findObjectsWithKey(root, "musicTwoRowItemRenderer", items)
-            findObjectsWithKey(root, "musicResponsiveListItemRenderer", items)
+        val visitedTokens = mutableSetOf<String>()
+        var currentJson: String? = jsonString
+        var pages = 0
+        while (currentJson != null && pages < MAX_CONTINUATION_PAGES) {
+            pages++
+            try {
+                val root = Json.parseToJsonElement(currentJson)
+                val items = mutableListOf<JsonObject>()
+                findObjectsWithKey(root, "musicTwoRowItemRenderer", items)
+                findObjectsWithKey(root, "musicResponsiveListItemRenderer", items)
 
-            for (item in items) {
-                var title = item["title"]?.jsonObject?.get("runs")?.jsonArray?.getOrNull(0)?.jsonObject?.get("text")?.jsonPrimitive?.contentOrNull
-                if (title == null) {
-                    title = item["flexColumns"]?.jsonArray?.getOrNull(0)?.jsonObject?.get("musicResponsiveListItemFlexColumnRenderer")?.jsonObject?.get("text")?.jsonObject?.get("runs")?.jsonArray?.getOrNull(0)?.jsonObject?.get("text")?.jsonPrimitive?.contentOrNull
+                for (item in items) {
+                    var title = item["title"]?.jsonObject?.get("runs")?.jsonArray?.getOrNull(0)?.jsonObject?.get("text")?.jsonPrimitive?.contentOrNull
+                    if (title == null) {
+                        title = item["flexColumns"]?.jsonArray?.getOrNull(0)?.jsonObject?.get("musicResponsiveListItemFlexColumnRenderer")?.jsonObject?.get("text")?.jsonObject?.get("runs")?.jsonArray?.getOrNull(0)?.jsonObject?.get("text")?.jsonPrimitive?.contentOrNull
+                    }
+                    if (title.isNullOrBlank()) continue
+
+                    var browseId = item["navigationEndpoint"]?.jsonObject?.get("browseEndpoint")?.jsonObject?.get("browseId")?.jsonPrimitive?.contentOrNull
+                    if (browseId == null) {
+                        browseId = item["overlay"]?.jsonObject?.get("musicItemThumbnailOverlayRenderer")?.jsonObject?.get("content")?.jsonObject?.get("musicPlayButtonRenderer")?.jsonObject?.get("playNavigationEndpoint")?.jsonObject?.get("watchEndpoint")?.jsonObject?.get("playlistId")?.jsonPrimitive?.contentOrNull
+                    }
+                    if (browseId.isNullOrBlank() || browseId == "SE") continue
+
+                    val thumbnailUrl = item["thumbnailRenderer"]?.let { getBestThumbnailUrl(it) } ?: item["thumbnail"]?.let { getBestThumbnailUrl(it) }
+                    playlistInfos.add(PlaylistInfo(id = browseId, title = title, coverHref = upgradeThumbnailUrlToHighQuality(thumbnailUrl ?: "")))
                 }
-                if (title.isNullOrBlank()) continue
 
-                var browseId = item["navigationEndpoint"]?.jsonObject?.get("browseEndpoint")?.jsonObject?.get("browseId")?.jsonPrimitive?.contentOrNull
-                if (browseId == null) {
-                    browseId = item["overlay"]?.jsonObject?.get("musicItemThumbnailOverlayRenderer")?.jsonObject?.get("content")?.jsonObject?.get("musicPlayButtonRenderer")?.jsonObject?.get("playNavigationEndpoint")?.jsonObject?.get("watchEndpoint")?.jsonObject?.get("playlistId")?.jsonPrimitive?.contentOrNull
+                val continuationToken = findContinuationToken(root)
+                currentJson = if (continuationToken != null && visitedTokens.add(continuationToken)) {
+                    try {
+                        YoutubeRequestHelper.requestContinuation(continuationToken = continuationToken, settings = settings)
+                    } catch (e: Exception) {
+                        UmihiHelper.printe("Error fetching playlists continuation: ${e.message}")
+                        null
+                    }
+                } else {
+                    null
                 }
-                if (browseId.isNullOrBlank() || browseId == "SE") continue
-
-                val thumbnailUrl = item["thumbnailRenderer"]?.let { getBestThumbnailUrl(it) } ?: item["thumbnail"]?.let { getBestThumbnailUrl(it) }
-                playlistInfos.add(PlaylistInfo(id = browseId, title = title, coverHref = upgradeThumbnailUrlToHighQuality(thumbnailUrl ?: "")))
+            } catch (e: Exception) {
+                UmihiHelper.printe("Error in extractPlaylists: ${e.message}")
+                break
             }
-
-            val continuationToken = findContinuationToken(root)
-            if (continuationToken != null) {
-                try {
-                    val nextJson = YoutubeRequestHelper.requestContinuation(continuationToken = continuationToken, settings = settings)
-                    playlistInfos.addAll(extractPlaylists(nextJson, settings))
-                } catch (e: Exception) {
-                    UmihiHelper.printe("Error fetching playlists continuation: ${e.message}")
-                }
-            }
-        } catch (e: Exception) {
-            UmihiHelper.printe("Error in extractPlaylists: ${e.message}")
         }
         return playlistInfos.distinctBy { it.id }
     }
@@ -209,7 +220,7 @@ object YoutubeHelper {
                     val videoId = renderer["videoId"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
                     val title = renderer["title"]?.jsonObject?.get("runs")?.jsonArray?.firstOrNull()?.jsonObject?.get("text")?.jsonPrimitive?.contentOrNull ?: ""
                     val artist = renderer["longBylineText"]?.jsonObject?.get("runs")?.jsonArray?.firstOrNull()?.jsonObject?.get("text")?.jsonPrimitive?.contentOrNull ?: ""
-                    val thumbnail = renderer["thumbnail"]?.jsonObject?.get("thumbnails")?.jsonArray?.last()?.jsonObject?.get("url")?.jsonPrimitive?.contentOrNull ?: ""
+                    val thumbnail = renderer["thumbnail"]?.jsonObject?.get("thumbnails")?.jsonArray?.lastOrNull()?.jsonObject?.get("url")?.jsonPrimitive?.contentOrNull ?: ""
                     Song(youtubeId = videoId, title = title, artist = artist, thumbnailHref = upgradeThumbnailUrlToHighQuality(thumbnail))
                 }
             }
@@ -221,7 +232,7 @@ object YoutubeHelper {
                 val videoId = renderer["videoId"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
                 val title = renderer["title"]?.jsonObject?.get("runs")?.jsonArray?.firstOrNull()?.jsonObject?.get("text")?.jsonPrimitive?.contentOrNull ?: ""
                 val artist = renderer["longBylineText"]?.jsonObject?.get("runs")?.jsonArray?.firstOrNull()?.jsonObject?.get("text")?.jsonPrimitive?.contentOrNull ?: ""
-                val thumbnail = renderer["thumbnail"]?.jsonObject?.get("thumbnails")?.jsonArray?.last()?.jsonObject?.get("url")?.jsonPrimitive?.contentOrNull ?: ""
+                val thumbnail = renderer["thumbnail"]?.jsonObject?.get("thumbnails")?.jsonArray?.lastOrNull()?.jsonObject?.get("url")?.jsonPrimitive?.contentOrNull ?: ""
                 Song(youtubeId = videoId, title = title, artist = artist, thumbnailHref = upgradeThumbnailUrlToHighQuality(thumbnail))
             } ?: emptyList()
         } catch (e: Exception) {
@@ -236,7 +247,7 @@ object YoutubeHelper {
         val videoId = details?.get("videoId")?.jsonPrimitive?.contentOrNull ?: ""
         val title = details?.get("title")?.jsonPrimitive?.contentOrNull ?: ""
         val author = details?.get("author")?.jsonPrimitive?.contentOrNull ?: ""
-        val lengthSeconds: Int = details?.get("lengthSeconds")?.jsonPrimitive?.contentOrNull?.toInt() ?: 0
+        val lengthSeconds: Int = details?.get("lengthSeconds")?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 0
 
         return Song(
             youtubeId = videoId,
@@ -278,24 +289,42 @@ object YoutubeHelper {
 
     private fun extractHighQualityThumbnail(jsonString: String): String {
         val json = Json.parseToJsonElement(jsonString).jsonObject
-        val url = json["videoDetails"]?.jsonObject?.get("thumbnail")?.jsonObject?.get("thumbnails")?.jsonArray?.last()?.jsonObject?.get("url")?.jsonPrimitive?.contentOrNull
+        val url = json["videoDetails"]?.jsonObject?.get("thumbnail")?.jsonObject?.get("thumbnails")?.jsonArray?.lastOrNull()?.jsonObject?.get("url")?.jsonPrimitive?.contentOrNull
         return upgradeThumbnailUrlToHighQuality(url ?: "")
     }
 
     private fun parseSongsFromContents(contents: JsonArray?, settings: UmihiSettings): List<Song> {
         val songs = mutableListOf<Song>()
-        if (contents == null) return songs
+        val visitedTokens = mutableSetOf<String>()
+        var currentContents: JsonArray? = contents
+        var pages = 0
 
-        for (shelf in contents) {
-            val continuationContent = shelf.jsonObject["continuationItemRenderer"]
-            if (continuationContent != null) {
-                val token = continuationContent.jsonObject["continuationEndpoint"]?.jsonObject?.get("continuationCommand")?.jsonObject?.get("token")?.jsonPrimitive?.contentOrNull ?: ""
-                val otherSongs = extractContinuationSongs(YoutubeRequestHelper.requestContinuation(continuationToken = token, settings = settings), settings)
-                songs.addAll(otherSongs)
-                continue
+        while (currentContents != null && pages < MAX_CONTINUATION_PAGES) {
+            pages++
+            var nextToken: String? = null
+            for (shelf in currentContents) {
+                val continuationContent = shelf.jsonObject["continuationItemRenderer"]
+                if (continuationContent != null) {
+                    val token = continuationContent.jsonObject["continuationEndpoint"]?.jsonObject?.get("continuationCommand")?.jsonObject?.get("token")?.jsonPrimitive?.contentOrNull
+                    if (!token.isNullOrBlank() && visitedTokens.add(token)) {
+                        nextToken = token
+                    }
+                    continue
+                }
+                val song = extractSong(shelf) ?: continue
+                songs.add(song)
             }
-            val song = extractSong(shelf) ?: continue
-            songs.add(song)
+            currentContents = if (nextToken != null) {
+                try {
+                    val nextJson = YoutubeRequestHelper.requestContinuation(continuationToken = nextToken, settings = settings)
+                    Json.parseToJsonElement(nextJson).jsonObject["onResponseReceivedActions"]?.jsonArray?.getOrNull(0)?.jsonObject?.get("appendContinuationItemsAction")?.jsonObject?.get("continuationItems")?.jsonArray
+                } catch (e: Exception) {
+                    UmihiHelper.printe("Error fetching song list continuation: ${e.message}")
+                    null
+                }
+            } else {
+                null
+            }
         }
         return songs
     }
@@ -979,107 +1008,137 @@ private suspend fun getSongUrlFromYoutube(
     }
 
     fun extractAccountPlaylists(jsonString: String, settings: UmihiSettings): List<PlaylistItem> {
-        val root = Json.parseToJsonElement(jsonString)
-        val items = mutableListOf<JsonObject>()
-        findObjectsWithKey(root, "musicTwoRowItemRenderer", items)
-        findObjectsWithKey(root, "musicResponsiveListItemRenderer", items)
-
         val playlistsList = mutableListOf<PlaylistItem>()
-        for (item in items) {
-            var title = item["title"]?.jsonObject?.get("runs")?.jsonArray?.getOrNull(0)?.jsonObject?.get("text")?.jsonPrimitive?.contentOrNull
-            if (title == null) {
-                title = item["flexColumns"]?.jsonArray?.getOrNull(0)?.jsonObject?.get("musicResponsiveListItemFlexColumnRenderer")?.jsonObject?.get("text")?.jsonObject?.get("runs")?.jsonArray?.getOrNull(0)?.jsonObject?.get("text")?.jsonPrimitive?.contentOrNull
+        val visitedTokens = mutableSetOf<String>()
+        var currentJson: String? = jsonString
+        var pages = 0
+        while (currentJson != null && pages < MAX_CONTINUATION_PAGES) {
+            pages++
+            val root = runCatching { Json.parseToJsonElement(currentJson!!) }.getOrNull() ?: break
+            val items = mutableListOf<JsonObject>()
+            findObjectsWithKey(root, "musicTwoRowItemRenderer", items)
+            findObjectsWithKey(root, "musicResponsiveListItemRenderer", items)
+
+            for (item in items) {
+                var title = item["title"]?.jsonObject?.get("runs")?.jsonArray?.getOrNull(0)?.jsonObject?.get("text")?.jsonPrimitive?.contentOrNull
+                if (title == null) {
+                    title = item["flexColumns"]?.jsonArray?.getOrNull(0)?.jsonObject?.get("musicResponsiveListItemFlexColumnRenderer")?.jsonObject?.get("text")?.jsonObject?.get("runs")?.jsonArray?.getOrNull(0)?.jsonObject?.get("text")?.jsonPrimitive?.contentOrNull
+                }
+                if (title == null) continue
+
+                var browseId = item["navigationEndpoint"]?.jsonObject?.get("browseEndpoint")?.jsonObject?.get("browseId")?.jsonPrimitive?.contentOrNull
+                if (browseId == null) {
+                    browseId = item["overlay"]?.jsonObject?.get("musicItemThumbnailOverlayRenderer")?.jsonObject?.get("content")?.jsonObject?.get("musicPlayButtonRenderer")?.jsonObject?.get("playNavigationEndpoint")?.jsonObject?.get("watchEndpoint")?.jsonObject?.get("playlistId")?.jsonPrimitive?.contentOrNull
+                }
+                if (browseId == null || browseId == "SE") continue
+
+                val thumbnailUrl = item["thumbnailRenderer"]?.let { getBestThumbnailUrl(it) } ?: item["thumbnail"]?.let { getBestThumbnailUrl(it) }
+                playlistsList.add(PlaylistItem(id = browseId, title = title, thumbnailUrl = thumbnailUrl))
             }
-            if (title == null) continue
 
-            var browseId = item["navigationEndpoint"]?.jsonObject?.get("browseEndpoint")?.jsonObject?.get("browseId")?.jsonPrimitive?.contentOrNull
-            if (browseId == null) {
-                 browseId = item["overlay"]?.jsonObject?.get("musicItemThumbnailOverlayRenderer")?.jsonObject?.get("content")?.jsonObject?.get("musicPlayButtonRenderer")?.jsonObject?.get("playNavigationEndpoint")?.jsonObject?.get("watchEndpoint")?.jsonObject?.get("playlistId")?.jsonPrimitive?.contentOrNull
+            val continuationToken = findContinuationToken(root)
+            currentJson = if (continuationToken != null && visitedTokens.add(continuationToken)) {
+                try {
+                    YoutubeRequestHelper.requestContinuation(continuationToken, settings)
+                } catch (e: Exception) {
+                    UmihiHelper.printe("Error fetching playlists continuation: ${e.message}")
+                    null
+                }
+            } else {
+                null
             }
-            if (browseId == null || browseId == "SE") continue
-
-            val thumbnailUrl = item["thumbnailRenderer"]?.let { getBestThumbnailUrl(it) } ?: item["thumbnail"]?.let { getBestThumbnailUrl(it) }
-            playlistsList.add(PlaylistItem(id = browseId, title = title, thumbnailUrl = thumbnailUrl))
-        }
-
-        val continuationToken = findContinuationToken(root)
-        if (continuationToken != null) {
-            try {
-                val nextJson = YoutubeRequestHelper.requestContinuation(continuationToken, settings)
-                playlistsList.addAll(extractAccountPlaylists(nextJson, settings))
-            } catch (e: Exception) { UmihiHelper.printe("Error fetching playlists continuation: ${e.message}") }
         }
         return playlistsList.distinctBy { it.id }
     }
 
     fun extractAccountAlbums(jsonString: String, settings: UmihiSettings): List<AlbumItem> {
-        val root = Json.parseToJsonElement(jsonString)
-        val items = mutableListOf<JsonObject>()
-        findObjectsWithKey(root, "musicTwoRowItemRenderer", items)
-        findObjectsWithKey(root, "musicResponsiveListItemRenderer", items)
-
         val albumsList = mutableListOf<AlbumItem>()
-        for (item in items) {
-             var title = item["title"]?.jsonObject?.get("runs")?.jsonArray?.getOrNull(0)?.jsonObject?.get("text")?.jsonPrimitive?.contentOrNull
-            if (title == null) {
-                title = item["flexColumns"]?.jsonArray?.getOrNull(0)?.jsonObject?.get("musicResponsiveListItemFlexColumnRenderer")?.jsonObject?.get("text")?.jsonObject?.get("runs")?.jsonArray?.getOrNull(0)?.jsonObject?.get("text")?.jsonPrimitive?.contentOrNull
-            }
-            if (title == null) continue
+        val visitedTokens = mutableSetOf<String>()
+        var currentJson: String? = jsonString
+        var pages = 0
+        while (currentJson != null && pages < MAX_CONTINUATION_PAGES) {
+            pages++
+            val root = runCatching { Json.parseToJsonElement(currentJson!!) }.getOrNull() ?: break
+            val items = mutableListOf<JsonObject>()
+            findObjectsWithKey(root, "musicTwoRowItemRenderer", items)
+            findObjectsWithKey(root, "musicResponsiveListItemRenderer", items)
 
-            val browseId = item["navigationEndpoint"]?.jsonObject?.get("browseEndpoint")?.jsonObject?.get("browseId")?.jsonPrimitive?.contentOrNull ?: continue
-            val thumbnailUrl = item["thumbnailRenderer"]?.let { getBestThumbnailUrl(it) } ?: item["thumbnail"]?.let { getBestThumbnailUrl(it) }
+            for (item in items) {
+                var title = item["title"]?.jsonObject?.get("runs")?.jsonArray?.getOrNull(0)?.jsonObject?.get("text")?.jsonPrimitive?.contentOrNull
+                if (title == null) {
+                    title = item["flexColumns"]?.jsonArray?.getOrNull(0)?.jsonObject?.get("musicResponsiveListItemFlexColumnRenderer")?.jsonObject?.get("text")?.jsonObject?.get("runs")?.jsonArray?.getOrNull(0)?.jsonObject?.get("text")?.jsonPrimitive?.contentOrNull
+                }
+                if (title == null) continue
 
-            var artist: String? = null
-            val subtitleRuns = item["subtitle"]?.jsonObject?.get("runs")?.jsonArray
-            if (subtitleRuns != null) {
-                val filterWords = setOf("album", "ep", "single", "playlist", "artist", "•", "·", " ")
-                artist = subtitleRuns.mapNotNull { it.jsonObject["text"]?.jsonPrimitive?.contentOrNull }.firstOrNull { runText -> runText.trim().lowercase() !in filterWords && runText.trim().isNotEmpty() }
-            }
-            if (artist == null) {
-                 val flexRuns = item["flexColumns"]?.jsonArray?.getOrNull(1)?.jsonObject?.get("musicResponsiveListItemFlexColumnRenderer")?.jsonObject?.get("text")?.jsonObject?.get("runs")?.jsonArray
-                 if (flexRuns != null) {
-                     val filterWords = setOf("album", "ep", "single", "playlist", "artist", "•", "·", " ")
-                     artist = flexRuns.mapNotNull { it.jsonObject["text"]?.jsonPrimitive?.contentOrNull }.firstOrNull { runText -> runText.trim().lowercase() !in filterWords && runText.trim().isNotEmpty() }
-                 }
-            }
-            albumsList.add(AlbumItem(id = browseId, title = title, artist = artist, thumbnailUrl = thumbnailUrl))
-        }
+                val browseId = item["navigationEndpoint"]?.jsonObject?.get("browseEndpoint")?.jsonObject?.get("browseId")?.jsonPrimitive?.contentOrNull ?: continue
+                val thumbnailUrl = item["thumbnailRenderer"]?.let { getBestThumbnailUrl(it) } ?: item["thumbnail"]?.let { getBestThumbnailUrl(it) }
 
-        val continuationToken = findContinuationToken(root)
-        if (continuationToken != null) {
-            try {
-                val nextJson = YoutubeRequestHelper.requestContinuation(continuationToken, settings)
-                albumsList.addAll(extractAccountAlbums(nextJson, settings))
-            } catch (e: Exception) { UmihiHelper.printe("Error fetching albums continuation: ${e.message}") }
+                var artist: String? = null
+                val subtitleRuns = item["subtitle"]?.jsonObject?.get("runs")?.jsonArray
+                if (subtitleRuns != null) {
+                    val filterWords = setOf("album", "ep", "single", "playlist", "artist", "•", "·", " ")
+                    artist = subtitleRuns.mapNotNull { it.jsonObject["text"]?.jsonPrimitive?.contentOrNull }.firstOrNull { runText -> runText.trim().lowercase() !in filterWords && runText.trim().isNotEmpty() }
+                }
+                if (artist == null) {
+                    val flexRuns = item["flexColumns"]?.jsonArray?.getOrNull(1)?.jsonObject?.get("musicResponsiveListItemFlexColumnRenderer")?.jsonObject?.get("text")?.jsonObject?.get("runs")?.jsonArray
+                    if (flexRuns != null) {
+                        val filterWords = setOf("album", "ep", "single", "playlist", "artist", "•", "·", " ")
+                        artist = flexRuns.mapNotNull { it.jsonObject["text"]?.jsonPrimitive?.contentOrNull }.firstOrNull { runText -> runText.trim().lowercase() !in filterWords && runText.trim().isNotEmpty() }
+                    }
+                }
+                albumsList.add(AlbumItem(id = browseId, title = title, artist = artist, thumbnailUrl = thumbnailUrl))
+            }
+
+            val continuationToken = findContinuationToken(root)
+            currentJson = if (continuationToken != null && visitedTokens.add(continuationToken)) {
+                try {
+                    YoutubeRequestHelper.requestContinuation(continuationToken, settings)
+                } catch (e: Exception) {
+                    UmihiHelper.printe("Error fetching albums continuation: ${e.message}")
+                    null
+                }
+            } else {
+                null
+            }
         }
         return albumsList.distinctBy { it.id }
     }
 
     fun extractAccountArtists(jsonString: String, settings: UmihiSettings): List<ArtistItem> {
-        val root = Json.parseToJsonElement(jsonString)
-        val items = mutableListOf<JsonObject>()
-        findObjectsWithKey(root, "musicTwoRowItemRenderer", items)
-        findObjectsWithKey(root, "musicResponsiveListItemRenderer", items)
-
         val artistsList = mutableListOf<ArtistItem>()
-        for (item in items) {
-             var title = item["title"]?.jsonObject?.get("runs")?.jsonArray?.getOrNull(0)?.jsonObject?.get("text")?.jsonPrimitive?.contentOrNull
-            if (title == null) {
-                title = item["flexColumns"]?.jsonArray?.getOrNull(0)?.jsonObject?.get("musicResponsiveListItemFlexColumnRenderer")?.jsonObject?.get("text")?.jsonObject?.get("runs")?.jsonArray?.getOrNull(0)?.jsonObject?.get("text")?.jsonPrimitive?.contentOrNull
+        val visitedTokens = mutableSetOf<String>()
+        var currentJson: String? = jsonString
+        var pages = 0
+        while (currentJson != null && pages < MAX_CONTINUATION_PAGES) {
+            pages++
+            val root = runCatching { Json.parseToJsonElement(currentJson!!) }.getOrNull() ?: break
+            val items = mutableListOf<JsonObject>()
+            findObjectsWithKey(root, "musicTwoRowItemRenderer", items)
+            findObjectsWithKey(root, "musicResponsiveListItemRenderer", items)
+
+            for (item in items) {
+                var title = item["title"]?.jsonObject?.get("runs")?.jsonArray?.getOrNull(0)?.jsonObject?.get("text")?.jsonPrimitive?.contentOrNull
+                if (title == null) {
+                    title = item["flexColumns"]?.jsonArray?.getOrNull(0)?.jsonObject?.get("musicResponsiveListItemFlexColumnRenderer")?.jsonObject?.get("text")?.jsonObject?.get("runs")?.jsonArray?.getOrNull(0)?.jsonObject?.get("text")?.jsonPrimitive?.contentOrNull
+                }
+                if (title == null) continue
+
+                val browseId = item["navigationEndpoint"]?.jsonObject?.get("browseEndpoint")?.jsonObject?.get("browseId")?.jsonPrimitive?.contentOrNull ?: continue
+                val thumbnailUrl = item["thumbnailRenderer"]?.let { getBestThumbnailUrl(it) } ?: item["thumbnail"]?.let { getBestThumbnailUrl(it) }
+                artistsList.add(ArtistItem(id = browseId, name = title, thumbnailUrl = thumbnailUrl))
             }
-            if (title == null) continue
 
-            val browseId = item["navigationEndpoint"]?.jsonObject?.get("browseEndpoint")?.jsonObject?.get("browseId")?.jsonPrimitive?.contentOrNull ?: continue
-            val thumbnailUrl = item["thumbnailRenderer"]?.let { getBestThumbnailUrl(it) } ?: item["thumbnail"]?.let { getBestThumbnailUrl(it) }
-            artistsList.add(ArtistItem(id = browseId, name = title, thumbnailUrl = thumbnailUrl))
-        }
-
-        val continuationToken = findContinuationToken(root)
-        if (continuationToken != null) {
-            try {
-                val nextJson = YoutubeRequestHelper.requestContinuation(continuationToken, settings)
-                artistsList.addAll(extractAccountArtists(nextJson, settings))
-            } catch (e: Exception) { UmihiHelper.printe("Error fetching artists continuation: ${e.message}") }
+            val continuationToken = findContinuationToken(root)
+            currentJson = if (continuationToken != null && visitedTokens.add(continuationToken)) {
+                try {
+                    YoutubeRequestHelper.requestContinuation(continuationToken, settings)
+                } catch (e: Exception) {
+                    UmihiHelper.printe("Error fetching artists continuation: ${e.message}")
+                    null
+                }
+            } else {
+                null
+            }
         }
         return artistsList.distinctBy { it.id }
     }

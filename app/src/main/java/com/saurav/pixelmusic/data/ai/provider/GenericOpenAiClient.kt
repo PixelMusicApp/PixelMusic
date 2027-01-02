@@ -112,6 +112,8 @@ class GenericOpenAiClient(
                             requestedModel = resolvedModel
                         )
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 throw AiProviderSupport.wrapThrowable(providerName, e, resolvedModel)
             }
@@ -171,6 +173,8 @@ class GenericOpenAiClient(
                     }
                     result
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 throw AiProviderSupport.wrapThrowable(providerName, e)
             }
@@ -188,6 +192,8 @@ class GenericOpenAiClient(
                     .build()
                 
                 client.newCall(request).execute().use { it.isSuccessful }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 false
             }

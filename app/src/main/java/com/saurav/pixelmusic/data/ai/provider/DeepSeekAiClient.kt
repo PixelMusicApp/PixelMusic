@@ -108,6 +108,8 @@ class DeepSeekAiClient(private val apiKey: String) : AiClient {
                             requestedModel = resolvedModel
                         )
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 throw AiProviderSupport.wrapThrowable("DeepSeek", e, resolvedModel)
             }
@@ -158,6 +160,8 @@ class DeepSeekAiClient(private val apiKey: String) : AiClient {
                     }
                     models
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 throw AiProviderSupport.wrapThrowable("DeepSeek", e)
             }
@@ -174,6 +178,8 @@ class DeepSeekAiClient(private val apiKey: String) : AiClient {
                     .build()
                 
                 client.newCall(request).execute().use { it.isSuccessful }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 false
             }
