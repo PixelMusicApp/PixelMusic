@@ -363,12 +363,22 @@ object ShareVideoGenerator {
                     if (span.position > expectedOffset) break
                     val skipBytes = (expectedOffset - span.position).coerceAtLeast(0L)
                     val spanFile = span.file ?: continue
+                    var remainingSpan = (span.length - skipBytes).coerceAtLeast(0L)
+                    if (remainingSpan <= 0L) continue
                     FileInputStream(spanFile).use { input ->
-                        if (skipBytes > 0) input.skip(skipBytes)
-                        var read: Int
-                        while (input.read(buffer).also { read = it } != -1) {
+                        var toSkip = skipBytes
+                        while (toSkip > 0L) {
+                            val skipped = input.skip(toSkip)
+                            if (skipped <= 0L) break
+                            toSkip -= skipped
+                        }
+                        while (remainingSpan > 0L) {
+                            val chunk = minOf(buffer.size.toLong(), remainingSpan).toInt()
+                            val read = input.read(buffer, 0, chunk)
+                            if (read <= 0) break
                             output.write(buffer, 0, read)
                             expectedOffset += read
+                            remainingSpan -= read
                         }
                     }
                 }

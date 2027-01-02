@@ -929,14 +929,20 @@ private suspend fun getSongUrlFromYoutube(
         lowQuality || explicitQuality == StreamingAudioQuality.LOW -> targetStreams.minByOrNull { it.averageBitrate }
         explicitQuality == StreamingAudioQuality.HIGH -> targetStreams.maxByOrNull { it.averageBitrate }
         explicitQuality == StreamingAudioQuality.MEDIUM -> {
-            val bpsCeiling = 160 * 1000
-            val withinCeiling = targetStreams.filter { it.averageBitrate <= bpsCeiling }
+            val kbpsCeiling = 160
+            val withinCeiling = targetStreams.filter {
+                val kbps = if (it.averageBitrate > 10_000) it.averageBitrate / 1000 else it.averageBitrate
+                kbps <= kbpsCeiling
+            }
             if (withinCeiling.isNotEmpty()) withinCeiling.maxByOrNull { it.averageBitrate }
             else targetStreams.maxByOrNull { it.averageBitrate }
         }
         maxBitrateKbps > 0 -> {
-            val bpsCeiling = (maxBitrateKbps + 32) * 1000
-            val withinCeiling = targetStreams.filter { it.averageBitrate <= bpsCeiling }
+            val kbpsCeiling = maxBitrateKbps + 32
+            val withinCeiling = targetStreams.filter {
+                val kbps = if (it.averageBitrate > 10_000) it.averageBitrate / 1000 else it.averageBitrate
+                kbps <= kbpsCeiling
+            }
             if (withinCeiling.isNotEmpty()) withinCeiling.maxByOrNull { it.averageBitrate }
             else targetStreams.maxByOrNull { it.averageBitrate }
         }

@@ -89,7 +89,10 @@ fun AuthScreen(
                         view?.evaluateJavascript(
                             "(function(){try{var c=(window.yt&&window.yt.config_)||(window.ytcfg&&window.ytcfg.data_)||{};return JSON.stringify({d:c.DATASYNC_ID||'',v:c.VISITOR_DATA||''});}catch(e){return '';}})()"
                         ) { raw ->
-                            val clean = raw?.trim()?.removeSurrounding("\"")?.replace("\\\"", "\"")?.replace("\\\\", "\\")
+                            val clean = runCatching {
+                                if (raw.isNullOrBlank() || raw == "null") null
+                                else org.json.JSONTokener(raw).nextValue() as? String
+                            }.getOrNull() ?: raw?.trim()?.removeSurrounding("\"")
                             var extractedDataSyncId: String? = null
                             var extractedVisitorData: String? = null
                             if (!clean.isNullOrBlank()) {
