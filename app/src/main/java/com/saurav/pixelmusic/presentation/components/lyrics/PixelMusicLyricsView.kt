@@ -454,7 +454,7 @@ fun PixelMusicSyncedLyricsView(
 
     val cascade = style.risesWords
     val shaded = style.shaded
-    val lineBlurAllowed = softLight && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val lineBlurAllowed = softLight && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE
     val useSoftLightBlend = softLight && SoftLightSupported
     SideEffect { AppMotion.elementBlur = lineBlurAllowed }
 

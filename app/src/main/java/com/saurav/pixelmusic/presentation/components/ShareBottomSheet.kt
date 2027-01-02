@@ -763,7 +763,9 @@ fun ShareBottomSheet(
                                                 model = song.albumArtUriString,
                                                 contentDescription = null,
                                                 contentScale = ContentScale.Crop,
-                                                modifier = Modifier.fillMaxSize().blur(4.dp)
+                                                modifier = Modifier.fillMaxSize().then(
+                                                    if (com.saurav.pixelmusic.utils.AndroidVersionCompat.supportsHardwareBlur) Modifier.blur(4.dp) else Modifier
+                                                )
                                             )
                                             Box(
                                                 modifier = Modifier
@@ -1604,7 +1606,9 @@ private fun ShareableCard(
                         targetSize = Size.ORIGINAL,
                         modifier = Modifier
                             .fillMaxSize()
-                            .blur(24.dp)
+                            .then(
+                                if (com.saurav.pixelmusic.utils.AndroidVersionCompat.supportsHardwareBlur) Modifier.blur(24.dp) else Modifier
+                            )
                     )
                     Box(
                         modifier = Modifier

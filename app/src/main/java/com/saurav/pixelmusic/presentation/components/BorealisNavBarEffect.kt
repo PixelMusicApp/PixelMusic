@@ -602,16 +602,16 @@ fun BorealisNavBarOverlay(
     val surfaceRgb = remember(scheme.surface) { BorealisRgb.fromColor(scheme.surface) }
     val density = LocalDensity.current.density
 
-    val supportsAgsl = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+    val supportsAgsl = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE
     val glowShader = remember(supportsAgsl) {
-        if (supportsAgsl && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        if (supportsAgsl && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             createBorealisShader(BOREALIS_GLOW_AGSL)
         } else {
             null
         }
     }
     val gelShader = remember(supportsAgsl) {
-        if (supportsAgsl && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        if (supportsAgsl && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             createBorealisShader(BOREALIS_GEL_OVERLAY_AGSL)
         } else {
             null
@@ -684,7 +684,7 @@ fun BorealisNavBarOverlay(
         val audioWave = 0.42f + 0.24f * sin(gelTimeSec * 2.4f)
 
         if (supportsAgsl &&
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
             glowShader != null &&
             gelShader != null
         ) {

@@ -472,7 +472,10 @@ object SettingsSearchCatalog {
         return when (entry.title) {
             "Motion Blur", "Blur Intensity" -> com.saurav.pixelmusic.utils.AndroidVersionCompat.supportsMotionBlur
             "Live Activity / Dynamic Island", "Island Visualizer Style" -> com.saurav.pixelmusic.utils.AndroidVersionCompat.supportsLiveNotificationOrIsland()
-            "Wallpaper Blur", "Blur Strength" -> com.saurav.pixelmusic.utils.AndroidVersionCompat.supportsHardwareBlur
+            "Wallpaper Blur", "Blur Strength", "Soft Light & Depth Blur" -> com.saurav.pixelmusic.utils.AndroidVersionCompat.supportsHardwareBlur
+            "Liquid Glass" -> com.saurav.pixelmusic.ui.liquidglass.isGlassSupported()
+            "Source Sync Animation" -> com.saurav.pixelmusic.utils.AndroidVersionCompat.supportsSourceSyncAnimation
+            "Blob Animation Style" -> com.saurav.pixelmusic.presentation.components.isThinkingOrbsSupported()
             "Music Live Wallpaper" -> com.saurav.pixelmusic.utils.AndroidVersionCompat.supportsMusicLiveWallpaper
             "Rebuild All Local Caches", "Force Daily Mix Regeneration", "Force Stats Regeneration", "Force Album Palette Regeneration" ->
                 com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION

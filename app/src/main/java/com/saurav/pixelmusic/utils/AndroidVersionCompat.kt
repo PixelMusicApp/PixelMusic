@@ -23,19 +23,19 @@ data class FeatureCompatibilityItem(
 object AndroidVersionCompat {
 
     /**
-     * Motion blur relies on Android 12+ (API 31, S) RenderEffect blur
-     * in [com.saurav.pixelmusic.ui.modifiers.ScrollMotionBlurModifier].
+     * Motion blur is capped to Android 14+ (API 34, UPSIDE_DOWN_CAKE) so Android 10–13
+     * devices stay fast and never allocate per-frame RenderEffect blur layers.
      */
     val supportsMotionBlur: Boolean
-        get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+        get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE
 
     /**
-     * Hardware-accelerated RenderEffect blurs and Compose [androidx.compose.ui.draw.blur]
-     * require Android 12+ (API 31, S). On Android 10/11 (API 29/30), RenderEffect is not
-     * supported by the OS and Compose blur is a no-op.
+     * Hardware-accelerated RenderEffect blurs, progressive blurs, and Compose
+     * [androidx.compose.ui.draw.blur] are capped to Android 14+ (API 34, UPSIDE_DOWN_CAKE)
+     * to prevent heavy GPU/Skia lag on older Android 10–13 devices.
      */
     val supportsHardwareBlur: Boolean
-        get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+        get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE
 
     /**
      * Material You dynamic Monet system theming requires Android 12+ (API 31, S).
@@ -53,10 +53,11 @@ object AndroidVersionCompat {
         get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 
     /**
-     * AGSL shaders ([android.graphics.RuntimeShader]) require Android 13+ (API 33, TIRAMISU).
+     * AGSL shaders ([android.graphics.RuntimeShader]) and heavy shader animations are capped
+     * to Android 14+ (API 34, UPSIDE_DOWN_CAKE) for smooth performance on older devices.
      */
     val supportsAgsl: Boolean
-        get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+        get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE
 
     /**
      * Top-of-screen AGSL Source Sync Beacon animation is capped to Android 15+ (API 35+)
@@ -161,43 +162,53 @@ object AndroidVersionCompat {
         return listOf(
             FeatureCompatibilityItem(
                 id = "progressive_header_blur",
-                name = "Progressive Header & Glass Blur",
+                name = "Progressive Header & UI Blur",
                 category = "Graphics & UI",
-                requiredVersionLabel = "Android 12+ (API 31) • AGSL Variable Blur on Android 13+",
-                minApi = 31,
+                requiredVersionLabel = "Android 14+ (API 34)",
+                minApi = 34,
                 isSupported = supportsHardwareBlur,
-                description = "Real-time RenderNode glass backdrop blur across top headers, using multi-band AGSL variable-radius shaders on Android 13+.",
-                limitationNote = "Requires Android 12+ RenderNode & RenderEffect blur. On Android 10/11, headers use a smooth multi-stop progressive gradient scrim."
+                description = "Real-time RenderNode glass backdrop blur and multi-band AGSL variable-radius shaders across top headers and overlays.",
+                limitationNote = "Capped to Android 14+ (API 34) for smooth GPU performance. On Android 10–13, headers use a lightweight progressive gradient scrim."
+            ),
+            FeatureCompatibilityItem(
+                id = "liquid_glass",
+                name = "Liquid Glass Styling",
+                category = "Graphics & UI",
+                requiredVersionLabel = "Android 15+ (API 35)",
+                minApi = 35,
+                isSupported = com.saurav.pixelmusic.ui.liquidglass.isGlassSupported(),
+                description = "Refractive Liquid Glass backdrop styling for the navigation bar, mini player, and bottom sheets.",
+                limitationNote = "Requires Android 15+ (API 35). On Android 10–14, PixelMusic uses crisp Material 3 tonal surfaces."
             ),
             FeatureCompatibilityItem(
                 id = "agsl_lyrics_shaders",
-                name = "AGSL Lyrics Bloom & Wave Shaders",
+                name = "AGSL Shaders & Heavy Animations",
                 category = "Lyrics & Animation",
-                requiredVersionLabel = "Android 13+ (API 33)",
-                minApi = 33,
+                requiredVersionLabel = "Android 14+ (API 34)",
+                minApi = 34,
                 isSupported = supportsAgsl,
-                description = "GPU RuntimeShader bloom glow, held-note swell, and wave-lift effects on word-synced lyrics.",
-                limitationNote = "Requires AGSL (Android Graphics Shading Language) RuntimeShader introduced in Android 13. On Android 10–12, lyrics use smooth shadow and alpha highlights."
+                description = "GPU RuntimeShader bloom glow, held-note swell, wave-lift lyrics, Borealis aurora waves, particle reveals, and sweep shaders.",
+                limitationNote = "Capped to Android 14+ (API 34) to keep older devices fluid. On Android 10–13, lightweight alpha and shadow effects are used instead."
             ),
             FeatureCompatibilityItem(
                 id = "hardware_blur",
                 name = "Live Lyrics Depth & Wallpaper Blur",
                 category = "Graphics & UI",
-                requiredVersionLabel = "Android 12+ (API 31)",
-                minApi = 31,
+                requiredVersionLabel = "Android 14+ (API 34)",
+                minApi = 34,
                 isSupported = supportsHardwareBlur,
-                description = "Hardware-accelerated depth-of-field blur (2.5x default) on inactive lyrics, top-half Home/Explore wallpapers, and modal sheets.",
-                limitationNote = "GPU RenderEffect blurring is only available in Android 12 and above. On Android 10/11, soft opacity dimming is used instead."
+                description = "Hardware-accelerated depth-of-field blur on inactive lyrics, top-half Home/Explore wallpapers, AOD, and modal sheets.",
+                limitationNote = "Capped to Android 14+ (API 34) to avoid heavy GPU blur overhead. On Android 10–13, soft opacity dimming is used instead."
             ),
             FeatureCompatibilityItem(
                 id = "motion_blur",
                 name = "Scroll Motion Blur",
                 category = "Graphics & Animation",
-                requiredVersionLabel = "Android 12+ (API 31)",
-                minApi = 31,
+                requiredVersionLabel = "Android 14+ (API 34)",
+                minApi = 34,
                 isSupported = supportsMotionBlur,
                 description = "Applies real-time directional velocity blur when scrolling song, album, and settings lists.",
-                limitationNote = "Requires Android 12+ directional RenderEffect blur."
+                limitationNote = "Capped to Android 14+ (API 34) to maintain smooth scrolling on Android 10–13 devices."
             ),
             FeatureCompatibilityItem(
                 id = "hifi_float_audio",

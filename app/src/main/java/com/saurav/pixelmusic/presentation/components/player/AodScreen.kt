@@ -2077,7 +2077,7 @@ private fun AodLineByLineItem(
                 translationY = animatedWaveOffsetDp.toPx()
                 transformOrigin = TransformOrigin(0f, 0.5f)
             }
-            .then(if (animatedBlurDp > 0.1.dp) Modifier.blur(animatedBlurDp) else Modifier),
+            .then(if (com.saurav.pixelmusic.utils.AndroidVersionCompat.supportsHardwareBlur && animatedBlurDp > 0.1.dp) Modifier.blur(animatedBlurDp) else Modifier),
         horizontalAlignment = Alignment.Start
     ) {
         Text(

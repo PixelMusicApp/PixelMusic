@@ -648,7 +648,7 @@ fun AiPlaylistGeneratingFullScreenPage(
                         scaleY = s
                         alpha = (enter.value * 2.2f).coerceIn(0f, 1f)
                     }
-                    .then(if (enterBlur > 0.5.dp) Modifier.blur(enterBlur) else Modifier)
+                    .then(if (com.saurav.pixelmusic.utils.AndroidVersionCompat.supportsHardwareBlur && enterBlur > 0.5.dp) Modifier.blur(enterBlur) else Modifier)
             ) {
                 // Minimize/Close button at top right
                 AnimatedVisibility(

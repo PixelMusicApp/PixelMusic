@@ -157,7 +157,7 @@ fun MusicRecognitionOverlay(
     val isSuccess = status is RecognitionStatus.Success
 
     // Success sweep only — ripple-on-listening removed
-    val rootShaderModifier = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+    val rootShaderModifier = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
         Modifier.successSweepEffect(isTriggered = isSuccess)
     } else {
         Modifier
@@ -525,7 +525,7 @@ fun MusicRecognitionOverlay(
                     .scale(cardScale.value)
                     .alpha(cardAlpha.value)
                     .then(
-                        if (velocityBlurDp > 0.5f) {
+                        if (com.saurav.pixelmusic.utils.AndroidVersionCompat.supportsHardwareBlur && velocityBlurDp > 0.5f) {
                             Modifier.blur(
                                 radiusX = 0.dp,
                                 radiusY = velocityBlurDp.dp,

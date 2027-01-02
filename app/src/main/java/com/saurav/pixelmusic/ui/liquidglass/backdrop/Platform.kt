@@ -7,8 +7,8 @@ package com.saurav.pixelmusic.ui.liquidglass.backdrop
 import android.os.Build
 import androidx.annotation.ChecksSdkIntAtLeast
 
-@ChecksSdkIntAtLeast(Build.VERSION_CODES.S)
-fun isRenderEffectSupported(): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+@ChecksSdkIntAtLeast(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+fun isRenderEffectSupported(): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE
 
-@ChecksSdkIntAtLeast(Build.VERSION_CODES.TIRAMISU)
-fun isRuntimeShaderSupported(): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+@ChecksSdkIntAtLeast(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+fun isRuntimeShaderSupported(): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE

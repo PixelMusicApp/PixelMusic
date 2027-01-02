@@ -249,7 +249,11 @@ private fun KaraokeStyleLyrics(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .blur(radiusX = 0.dp, radiusY = blurY)
+                        .then(
+                            if (com.saurav.pixelmusic.utils.AndroidVersionCompat.supportsHardwareBlur) {
+                                Modifier.blur(radiusX = 0.dp, radiusY = blurY)
+                            } else Modifier
+                        )
                 )
             }
         } else {
@@ -459,7 +463,11 @@ private fun BlurFocusStyleLyrics(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 36.dp)
-                .blur(lineBlurAnim.value.dp),
+                .then(
+                    if (com.saurav.pixelmusic.utils.AndroidVersionCompat.supportsHardwareBlur) {
+                        Modifier.blur(lineBlurAnim.value.dp)
+                    } else Modifier
+                ),
             contentAlignment = Alignment.CenterStart
         ) {
             FlowRow(
@@ -506,7 +514,11 @@ private fun BlurFocusStyleLyrics(
                             ),
                             color = if (isCurrent) accentColor else textColor,
                             modifier = Modifier
-                                .blur(wordBlur)
+                                .then(
+                                    if (com.saurav.pixelmusic.utils.AndroidVersionCompat.supportsHardwareBlur) {
+                                        Modifier.blur(wordBlur)
+                                    } else Modifier
+                                )
                                 .graphicsLayer {
                                     scaleX = wordScale
                                     scaleY = wordScale

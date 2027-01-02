@@ -315,7 +315,7 @@ fun Modifier.borealisTapOnInteract(
     intensity: Float = 1f,
     waveTint: Color = Color.Unspecified
 ): Modifier {
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
         return this
     }
     return composed {
@@ -400,7 +400,7 @@ fun Modifier.borealisTapContainer(
     intensity: Float = 1f,
     surfaceWaveTint: Color = Color.Unspecified
 ): Modifier {
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
         return this
     }
     return composed {
@@ -601,7 +601,7 @@ fun Modifier.borealisContinuousGlow(
     waveTint: Color = Color.Unspecified,
     revealDurationMillis: Int = 900
 ): Modifier {
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
         return this
     }
     return composed {

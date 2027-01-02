@@ -732,9 +732,9 @@ fun ParticleRevealOverlay(
     }
 
     val density = LocalDensity.current.density
-    val supportsAgsl = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+    val supportsAgsl = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE
     val shader = remember(supportsAgsl) {
-        if (supportsAgsl && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        if (supportsAgsl && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             createParticleRevealShader()
         } else {
             null
@@ -852,7 +852,7 @@ fun ParticleRevealOverlay(
     ) {
         if (effectiveOverlayAlpha <= 0.002f || size.width <= 1f || size.height <= 1f) return@Canvas
 
-        if (supportsAgsl && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && shader != null) {
+        if (supportsAgsl && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && shader != null) {
             val safeDensity = density.coerceAtLeast(1f)
             val widthDp = maxOf(1.0f, size.width / safeDensity)
             val heightDp = maxOf(1.0f, size.height / safeDensity)

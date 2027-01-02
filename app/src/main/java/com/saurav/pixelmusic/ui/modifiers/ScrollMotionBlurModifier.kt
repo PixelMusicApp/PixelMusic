@@ -45,7 +45,7 @@ private fun getCachedBlurEffect(
     radius: Float,
     isHorizontal: Boolean
 ): androidx.compose.ui.graphics.RenderEffect? {
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || radius <= 0.5f) return null
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE || radius <= 0.5f) return null
     val bucket = (radius * 2f).toInt().coerceIn(1, 100)
     val key = if (isHorizontal) bucket else -bucket
     return cache.getOrPut(key) {
@@ -70,7 +70,7 @@ fun Modifier.scrollMotionBlur(
 ): Modifier = composed {
     val isBlurEnabled = enabled ?: LocalMotionBlurEnabled.current
     val currentIntensity = intensity ?: LocalMotionBlurIntensity.current
-    if (!isBlurEnabled || currentIntensity <= 0f || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+    if (!isBlurEnabled || currentIntensity <= 0f || Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
         return@composed Modifier
     }
 
@@ -127,7 +127,7 @@ fun Modifier.scrollMotionBlur(
 ): Modifier = composed {
     val isBlurEnabled = enabled ?: LocalMotionBlurEnabled.current
     val currentIntensity = intensity ?: LocalMotionBlurIntensity.current
-    if (!isBlurEnabled || currentIntensity <= 0f || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+    if (!isBlurEnabled || currentIntensity <= 0f || Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
         return@composed Modifier
     }
 
@@ -192,7 +192,7 @@ fun Modifier.scrollMotionBlur(
 ): Modifier = composed {
     val isBlurEnabled = enabled ?: LocalMotionBlurEnabled.current
     val currentIntensity = intensity ?: LocalMotionBlurIntensity.current
-    if (!isBlurEnabled || currentIntensity <= 0f || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+    if (!isBlurEnabled || currentIntensity <= 0f || Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
         return@composed Modifier
     }
 
@@ -255,7 +255,7 @@ fun Modifier.scrollMotionBlur(
 ): Modifier = composed {
     val isBlurEnabled = enabled ?: LocalMotionBlurEnabled.current
     val currentIntensity = intensity ?: LocalMotionBlurIntensity.current
-    if (!isBlurEnabled || currentIntensity <= 0f || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+    if (!isBlurEnabled || currentIntensity <= 0f || Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
         return@composed Modifier
     }
 
@@ -317,7 +317,7 @@ fun Modifier.scrollMotionBlur(
 ): Modifier = composed {
     val isBlurEnabled = enabled ?: LocalMotionBlurEnabled.current
     val currentIntensity = intensity ?: LocalMotionBlurIntensity.current
-    if (!isBlurEnabled || currentIntensity <= 0f || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+    if (!isBlurEnabled || currentIntensity <= 0f || Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
         return@composed Modifier
     }
 

@@ -94,8 +94,8 @@ val DefaultBlurQuality: BlurQuality by lazy {
 }
 
 val LocalBlurQuality = staticCompositionLocalOf { DefaultBlurQuality }
-val LocalBlurEnabled = staticCompositionLocalOf { true }
-val LocalProgressiveBlurEnabled = staticCompositionLocalOf { true }
+val LocalBlurEnabled = staticCompositionLocalOf { com.saurav.pixelmusic.utils.AndroidVersionCompat.supportsHardwareBlur }
+val LocalProgressiveBlurEnabled = staticCompositionLocalOf { com.saurav.pixelmusic.utils.AndroidVersionCompat.supportsHardwareBlur }
 val LocalBlurStrengthPx = staticCompositionLocalOf { 25f }
 val LocalScreenGlassState = compositionLocalOf<GlassState?> { null }
 
@@ -108,7 +108,7 @@ object BlurEffectCache {
         tileMode: Shader.TileMode = Shader.TileMode.CLAMP,
         allowLargeRadius: Boolean = false,
     ): RenderEffect? {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || radius <= 0.5f) return null
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE || radius <= 0.5f) return null
         val effectiveRadius = effectiveRadius(radius, allowLargeRadius)
         val quant = quantStep(effectiveRadius)
         val step = (effectiveRadius / quant).roundToInt().coerceAtLeast(1)
@@ -219,7 +219,7 @@ fun Modifier.glassRoot(state: GlassState, isActive: () -> Boolean = { true }): M
     .drawWithCache {
         val width = size.width.toInt()
         val height = size.height.toInt()
-        val node: Any? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && width > 0 && height > 0) {
+        val node: Any? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && width > 0 && height > 0) {
             glassNodeFor(state.renderNode, width, height)
         } else {
             null
@@ -230,7 +230,7 @@ fun Modifier.glassRoot(state: GlassState, isActive: () -> Boolean = { true }): M
             val blurOn = com.saurav.pixelmusic.ui.motion.AppLookConfig.blurEnabled
             if (node != null &&
                 blurOn &&
-                Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
                 isActive() &&
                 target.nativeCanvas.isHardwareAccelerated
             ) {

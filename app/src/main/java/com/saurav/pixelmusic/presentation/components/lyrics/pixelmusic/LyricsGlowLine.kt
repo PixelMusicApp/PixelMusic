@@ -120,7 +120,7 @@ private val BlurEffectCache: Array<androidx.compose.ui.graphics.RenderEffect?> =
 
 // a lyric line's or a note's own blur, so it goes with element blur switched off
 internal fun blurEffectForRadius(radius: Float): androidx.compose.ui.graphics.RenderEffect? {
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || radius <= 0.05f) return null
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE || radius <= 0.05f) return null
     if (!com.saurav.pixelmusic.presentation.components.lyrics.pixelmusic.AppMotion.elementBlur) return null
     val step = (radius / BlurQuantStepPx).roundToInt().coerceIn(1, BlurEffectCache.lastIndex)
     BlurEffectCache[step]?.let { return it }
@@ -1141,7 +1141,7 @@ internal fun KaraokeSweepText(
         // Letters move by drawing, inside the bloom layer so the glow sees them where they are.
         // Without AGSL there's no bloom pass, so a soft light behind a held word stands in for it
         // (only while the lyrics shader setting is on - off means no glow at all).
-        val fakeGlow = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU
+        val fakeGlow = Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE
         motion = rememberWordMotionModifier(
             layoutHolder = layoutHolder,
             head = head,
@@ -1613,7 +1613,7 @@ private fun rememberBloomModifier(
 ): Modifier {
     // Per-instance RuntimeShader avoids uniform clobbering across overlapping active/lingering lines
     val shader = remember {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             createAgslShader(BloomAgsl)
         } else {
             null
@@ -1706,7 +1706,7 @@ internal fun glowAround(centreX: Float, spanPx: Float, top: Float, bottom: Float
 @Composable
 internal fun Modifier.sweepBloom(highBloom: Boolean, head: androidx.compose.ui.unit.Density.() -> SweepHeadGeometry?): Modifier {
     val shader = remember {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             createAgslShader(BloomAgsl)
         } else {
             null
@@ -1753,7 +1753,7 @@ private fun rememberLegacyWaveModifier(
 ): Modifier {
 
     val shader = remember {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             createAgslShader(LegacyWaveAgsl)
         } else {
             null

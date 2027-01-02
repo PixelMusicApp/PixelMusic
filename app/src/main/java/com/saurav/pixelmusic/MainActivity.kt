@@ -389,12 +389,14 @@ class MainActivity : ComponentActivity() {
         }
         lifecycleScope.launch {
             themePreferencesRepository.uiBlurEnabledFlow.collect {
-                com.saurav.pixelmusic.ui.motion.AppLookConfig.blurEnabled = it
+                com.saurav.pixelmusic.ui.motion.AppLookConfig.blurEnabled =
+                    it && com.saurav.pixelmusic.utils.AndroidVersionCompat.supportsHardwareBlur
             }
         }
         lifecycleScope.launch {
             themePreferencesRepository.uiProgressiveBlurEnabledFlow.collect {
-                com.saurav.pixelmusic.ui.motion.AppLookConfig.progressiveBlurEnabled = it
+                com.saurav.pixelmusic.ui.motion.AppLookConfig.progressiveBlurEnabled =
+                    it && com.saurav.pixelmusic.utils.AndroidVersionCompat.supportsHardwareBlur
             }
         }
         lifecycleScope.launch {
@@ -1336,7 +1338,7 @@ class MainActivity : ComponentActivity() {
             LocalAppHapticsConfig provides appHapticsConfig,
             LocalHapticFeedback provides scopedHapticFeedback,
             LocalMotionBlurIntensity provides motionBlurIntensity,
-            LocalMotionBlurEnabled provides motionBlurEnabled,
+            LocalMotionBlurEnabled provides (motionBlurEnabled && com.saurav.pixelmusic.utils.AndroidVersionCompat.supportsMotionBlur),
             com.saurav.pixelmusic.ui.liquidglass.LocalGlassEffectConfig provides liquidGlassConfig,
             com.saurav.pixelmusic.presentation.components.LocalEnergyAuraEnabled provides energyAuraEffectEnabled,
             com.saurav.pixelmusic.ui.liquidglass.LocalAppBackdrop provides appBackdropState.appBackdrop,

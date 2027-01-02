@@ -845,17 +845,19 @@ fun SettingsCategoryScreen(
                                 }
 
                                 SettingsSubsection(title = "Look & Motion") {
-                                    com.saurav.pixelmusic.presentation.screens.customisation.BlurSettingsRow(
-                                        blurEnabled = uiState.uiBlurEnabled,
-                                        progressiveBlur = uiState.uiProgressiveBlurEnabled,
-                                        blurQuality = uiState.uiBlurQuality,
-                                        blurStrengthPx = uiState.uiBlurStrengthPx,
-                                        onBlurEnabledChange = { settingsViewModel.setUiBlurEnabled(it) },
-                                        onProgressiveBlurChange = { settingsViewModel.setUiProgressiveBlurEnabled(it) },
-                                        onBlurQualityChange = { settingsViewModel.setUiBlurQuality(it) },
-                                        onBlurStrengthChange = { settingsViewModel.setUiBlurStrengthPx(it) },
-                                        onReset = { settingsViewModel.resetUiBlurSettings() },
-                                    )
+                                    if (AndroidVersionCompat.supportsHardwareBlur) {
+                                        com.saurav.pixelmusic.presentation.screens.customisation.BlurSettingsRow(
+                                            blurEnabled = uiState.uiBlurEnabled,
+                                            progressiveBlur = uiState.uiProgressiveBlurEnabled,
+                                            blurQuality = uiState.uiBlurQuality,
+                                            blurStrengthPx = uiState.uiBlurStrengthPx,
+                                            onBlurEnabledChange = { settingsViewModel.setUiBlurEnabled(it) },
+                                            onProgressiveBlurChange = { settingsViewModel.setUiProgressiveBlurEnabled(it) },
+                                            onBlurQualityChange = { settingsViewModel.setUiBlurQuality(it) },
+                                            onBlurStrengthChange = { settingsViewModel.setUiBlurStrengthPx(it) },
+                                            onReset = { settingsViewModel.resetUiBlurSettings() },
+                                        )
+                                    }
                                     com.saurav.pixelmusic.presentation.screens.customisation.MotionSettingsRow(
                                         removeAnimationsEnabled = uiState.removeAnimationsEnabled,
                                         animationSpeed = uiState.uiAnimationSpeed,
@@ -1499,19 +1501,21 @@ fun SettingsCategoryScreen(
                                             valueText = { String.format(java.util.Locale.US, "%.1fx", it) }
                                         )
                                     }
-                                    SwitchSettingItem(
-                                        title = "Soft Light & Depth Blur",
-                                        subtitle = "Subtly blur inactive lines to keep focus on the active lyric",
-                                        checked = lyricsSoftLight,
-                                        onCheckedChange = { enabled ->
-                                            coroutineScope.launch {
-                                                com.saurav.pixelmusic.lyrics.PixelMusicLyricsPreferences.setSoftLight(context, enabled)
+                                    if (AndroidVersionCompat.supportsHardwareBlur) {
+                                        SwitchSettingItem(
+                                            title = "Soft Light & Depth Blur",
+                                            subtitle = "Subtly blur inactive lines to keep focus on the active lyric",
+                                            checked = lyricsSoftLight,
+                                            onCheckedChange = { enabled ->
+                                                coroutineScope.launch {
+                                                    com.saurav.pixelmusic.lyrics.PixelMusicLyricsPreferences.setSoftLight(context, enabled)
+                                                }
+                                            },
+                                            leadingIcon = {
+                                                Icon(painterResource(R.drawable.rounded_blur_on_24), null, tint = MaterialTheme.colorScheme.secondary)
                                             }
-                                        },
-                                        leadingIcon = {
-                                            Icon(painterResource(R.drawable.rounded_blur_on_24), null, tint = MaterialTheme.colorScheme.secondary)
-                                        }
-                                    )
+                                        )
+                                    }
                                     SettingsItem(
                                         title = stringResource(R.string.setcat_reset_imported_lyrics_title),
                                         subtitle = stringResource(R.string.setcat_reset_imported_lyrics_subtitle),

@@ -172,7 +172,7 @@ fun ExpressiveHeroCollageHeader(
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val lifecycleState by lifecycle.currentStateAsState()
     val isHeroActive = lifecycleState.isAtLeast(Lifecycle.State.RESUMED)
-    val blurSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val blurSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE
 
     Box(
         modifier = modifier
@@ -609,7 +609,7 @@ private fun HeroHeaderFeatheredWipe(
                 val moving = a in HeroWipeSettled..HeroWipeHidden
                 compositingStrategy = if (moving) CompositingStrategy.Offscreen else CompositingStrategy.Auto
                 val r = if (moving && blurPx > 0f) (a * blurPx).roundToInt().toFloat() else 0f
-                renderEffect = if (r >= 1f && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                renderEffect = if (r >= 1f && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                     BlurEffect(r, r, TileMode.Clamp)
                 } else {
                     null

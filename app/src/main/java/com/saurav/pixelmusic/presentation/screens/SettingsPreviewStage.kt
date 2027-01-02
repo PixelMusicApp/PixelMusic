@@ -764,7 +764,7 @@ fun LyricsStylePreview(
         // Generous horizontal/vertical inset inside the 310dp stage guarantees the blur tail
         // decays to 0% alpha completely inside the layer bounds (preventing edge clipping
         // while the bottom sheet opens/closes with graphicsLayer alpha < 1f).
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth(0.76f)

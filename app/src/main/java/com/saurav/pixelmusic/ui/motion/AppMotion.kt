@@ -30,8 +30,8 @@ object AppMotion {
 }
 
 object AppLookConfig {
-    var blurEnabled by mutableStateOf(true)
-    var progressiveBlurEnabled by mutableStateOf(true)
+    var blurEnabled by mutableStateOf(com.saurav.pixelmusic.utils.AndroidVersionCompat.supportsHardwareBlur)
+    var progressiveBlurEnabled by mutableStateOf(com.saurav.pixelmusic.utils.AndroidVersionCompat.supportsHardwareBlur)
     var blurQuality by mutableStateOf(DefaultBlurQuality)
     var blurStrengthPx by mutableFloatStateOf(DefaultUiBlurStrengthPx)
 }

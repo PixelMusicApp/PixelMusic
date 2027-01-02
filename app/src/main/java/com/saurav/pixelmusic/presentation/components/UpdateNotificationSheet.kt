@@ -96,7 +96,7 @@ private val SoftGlideEasing = CubicBezierEasing(0.16f, 1.0f, 0.30f, 1.0f)
 private fun Modifier.minimalAestheticReveal(progress: Float, slideDp: Float = 16f): Modifier {
     val p = progress.coerceIn(0f, 1f)
     val blurRadius = (1f - p) * 8f
-    val blurMod = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && blurRadius > 0.3f) {
+    val blurMod = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && blurRadius > 0.3f) {
         Modifier.blur(blurRadius.dp)
     } else {
         Modifier
