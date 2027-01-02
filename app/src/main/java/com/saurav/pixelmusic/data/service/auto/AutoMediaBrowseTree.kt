@@ -172,9 +172,20 @@ class AutoMediaBrowseTree @Inject constructor(
                     mediaId == LIBRARY_ID -> {
                 getRootItems().find { it.mediaId == mediaId }
             }
-            mediaId == ALBUMS_ID || mediaId == ARTISTS_ID || mediaId == SONGS_ID ||
-                    mediaId == YT_HISTORY_ID -> {
+            mediaId == ALBUMS_ID || mediaId == ARTISTS_ID || mediaId == SONGS_ID -> {
                 getLibraryItems().find { it.mediaId == mediaId }
+            }
+            mediaId == YT_HISTORY_ID -> {
+                getRootItems().find { it.mediaId == mediaId }
+                    ?: getLibraryItems().find { it.mediaId == mediaId }
+                    ?: buildBrowsableItem(
+                        mediaId = YT_HISTORY_ID,
+                        title = "YouTube History",
+                        artworkUri = null,
+                        mediaType = MediaMetadata.MEDIA_TYPE_FOLDER_MIXED,
+                        browsableStyle = MediaConstants.EXTRAS_VALUE_CONTENT_STYLE_LIST_ITEM,
+                        playableStyle = MediaConstants.EXTRAS_VALUE_CONTENT_STYLE_LIST_ITEM
+                    )
             }
             mediaId.startsWith(SHUFFLE_ALL_PREFIX) -> {
                 buildShuffleAllItem(mediaId.removePrefix(SHUFFLE_ALL_PREFIX))

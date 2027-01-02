@@ -602,6 +602,8 @@ class DualPlayerEngine @Inject constructor(
     private var activeStreamingQuality: com.saurav.pixelmusic.data.preferences.StreamingAudioQuality =
         com.saurav.pixelmusic.data.preferences.StreamingAudioQuality.AUTO
 
+    private var preDuckVolume: Float = 1f
+
     private val focusChangeListener = AudioManager.OnAudioFocusChangeListener { focusChange ->
         when (focusChange) {
             AudioManager.AUDIOFOCUS_LOSS -> {
@@ -620,16 +622,17 @@ class DualPlayerEngine @Inject constructor(
             }
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
                 Timber.tag("TransitionDebug").d("AudioFocus LOSS_TRANSIENT_CAN_DUCK. Ducking volume.")
-                if (playerA.isPlaying) {
+                if (playerA.isPlaying && !isDucked) {
+                    preDuckVolume = playerA.volume
                     isDucked = true
-                    playerA.volume = playerA.volume * 0.2f
+                    playerA.volume = (preDuckVolume * 0.2f).coerceIn(0f, 1f)
                 }
             }
             AudioManager.AUDIOFOCUS_GAIN -> {
                 Timber.tag("TransitionDebug").d("AudioFocus GAIN. Resuming if paused by loss.")
                 if (isDucked) {
                     isDucked = false
-                    playerA.volume = 1f
+                    playerA.volume = preDuckVolume.coerceIn(0f, 1f)
                 }
                 if (isFocusLossPause) {
                     isFocusLossPause = false

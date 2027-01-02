@@ -1281,17 +1281,23 @@ class MusicService : MediaLibraryService() {
                 }
                 PlayerActions.PLAY_FROM_QUEUE -> {
                     val songId = intent.getLongExtra("song_id", -1L)
-                    if (songId != -1L) {
+                    val songIdStr = intent.getStringExtra("song_id_str")
+                        ?: intent.getStringExtra("song_id")
+                    if (songId != -1L || !songIdStr.isNullOrBlank()) {
                         if (player.mediaItemCount == 0) {
-                            isRestoringForWidgetAction = true
-                            restoreAndPlayLastQueueFromWidget(action, targetSongId = songId)
+                            if (songId != -1L) {
+                                isRestoringForWidgetAction = true
+                                restoreAndPlayLastQueueFromWidget(action, targetSongId = songId)
+                            }
                         } else {
                             val timeline = player.currentTimeline
                             if (!timeline.isEmpty) {
                                 val window = Timeline.Window()
                                 for (i in 0 until timeline.windowCount) {
                                     timeline.getWindow(i, window)
-                                    if (window.mediaItem.mediaId.toLongOrNull() == songId) {
+                                    val matches = (songId != -1L && window.mediaItem.mediaId.toLongOrNull() == songId) ||
+                                        (!songIdStr.isNullOrBlank() && window.mediaItem.mediaId == songIdStr)
+                                    if (matches) {
                                         player.seekTo(i, C.TIME_UNSET)
                                         player.prepare()
                                         player.play()
@@ -4360,8 +4366,11 @@ class MusicService : MediaLibraryService() {
         }
 
         countedPlayListener = listener
+        countedPlayAttachedPlayer = player
         player.addListener(listener)
     }
+
+    private var countedPlayAttachedPlayer: Player? = null
 
     fun stopCountedPlay(restoreRepeatMode: Boolean = true) {
         if (!countedPlayActive) return
@@ -4371,10 +4380,11 @@ class MusicService : MediaLibraryService() {
         countedPlayCount = 0
         countedOriginalId = null
 
-        countedPlayListener?.let {
-            engine.masterPlayer.removeListener(it)
+        countedPlayListener?.let { listener ->
+            (countedPlayAttachedPlayer ?: engine.masterPlayer).removeListener(listener)
         }
         countedPlayListener = null
+        countedPlayAttachedPlayer = null
 
         // Restore normal repeat mode (OFF) only when not triggered by a user repeat-mode change
         if (restoreRepeatMode) {
