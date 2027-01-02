@@ -94,12 +94,17 @@ class RecognitionOverlayActivity : ComponentActivity() {
 
                                     if (!result.isrc.isNullOrBlank()) {
                                         runCatching {
-                                            val url = URL("https://musicbrainz.org/ws/2/recording?query=isrc:${result.isrc}&fmt=json")
+                                            val encodedIsrc = java.net.URLEncoder.encode(result.isrc, "UTF-8")
+                                            val url = URL("https://musicbrainz.org/ws/2/recording?query=isrc:$encodedIsrc&fmt=json")
                                             val conn = url.openConnection() as HttpURLConnection
-                                            conn.setRequestProperty("User-Agent", "PixelMusic/1.0 (Android)")
-                                            conn.connectTimeout = 3000
-                                            conn.readTimeout = 3000
-                                            val jsonStr = conn.inputStream.bufferedReader().use { it.readText() }
+                                            val jsonStr = try {
+                                                conn.setRequestProperty("User-Agent", "PixelMusic/1.0 (Android)")
+                                                conn.connectTimeout = 3000
+                                                conn.readTimeout = 3000
+                                                conn.inputStream.bufferedReader().use { it.readText() }
+                                            } finally {
+                                                conn.disconnect()
+                                            }
                                             val json = JSONObject(jsonStr)
                                             
                                             val recordings = json.optJSONArray("recordings")
@@ -124,9 +129,7 @@ class RecognitionOverlayActivity : ComponentActivity() {
 
                                         if (foundId == null) {
                                             val videoSearch = runCatching { YouTube.search(query, YouTube.SearchFilter.FILTER_VIDEO).getOrNull() }.getOrNull()
-                                            foundId = videoSearch?.items?.firstOrNull()?.let { item ->
-                                                runCatching { item.javaClass.getMethod("getId").invoke(item) as? String }.getOrNull()
-                                            }
+                                            foundId = videoSearch?.items?.firstOrNull()?.id
                                         }
                                     }
                                     foundId

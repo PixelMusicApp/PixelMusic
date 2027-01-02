@@ -110,10 +110,12 @@ object GeniusLyrics {
                 )
 
                 var score = 0
-                if (hitTitle == targetTitleNorm) score += 60
-                else if (hitTitle.contains(targetTitleNorm) || targetTitleNorm.contains(hitTitle)) score += 35
+                if (targetTitleNorm.isNotBlank() && hitTitle.isNotBlank()) {
+                    if (hitTitle == targetTitleNorm) score += 60
+                    else if (hitTitle.contains(targetTitleNorm) || targetTitleNorm.contains(hitTitle)) score += 35
+                }
 
-                if (targetArtistNorm.isNotBlank()) {
+                if (targetArtistNorm.isNotBlank() && hitArtist.isNotBlank()) {
                     if (hitArtist == targetArtistNorm) score += 40
                     else if (hitArtist.contains(targetArtistNorm) || targetArtistNorm.contains(hitArtist)) score += 25
                 }

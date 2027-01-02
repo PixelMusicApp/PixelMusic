@@ -528,28 +528,29 @@ object SongDownloader {
 
             var remuxSuccess = false
             if (shouldRemuxMp4) {
-                val extractor = MediaExtractor().apply {
-                    setDataSource(tempAudioFile.absolutePath)
-                }
-
-                var audioTrackIndex = -1
-                for (i in 0 until extractor.trackCount) {
-                    val format = extractor.getTrackFormat(i)
-                    val mime = format.getString(MediaFormat.KEY_MIME) ?: ""
-                    if (mime.startsWith("audio/")) {
-                        audioTrackIndex = i
-                        break
+                val extractor = MediaExtractor()
+                var muxer: MediaMuxer? = null
+                var muxerStarted = false
+                try {
+                    extractor.setDataSource(tempAudioFile.absolutePath)
+                    var audioTrackIndex = -1
+                    for (i in 0 until extractor.trackCount) {
+                        val format = extractor.getTrackFormat(i)
+                        val mime = format.getString(MediaFormat.KEY_MIME) ?: ""
+                        if (mime.startsWith("audio/")) {
+                            audioTrackIndex = i
+                            break
+                        }
                     }
-                }
 
-                if (audioTrackIndex >= 0) {
-                    try {
+                    if (audioTrackIndex >= 0) {
                         extractor.selectTrack(audioTrackIndex)
                         val format = extractor.getTrackFormat(audioTrackIndex)
 
-                        val muxer = MediaMuxer(tempRemuxedFile.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+                        muxer = MediaMuxer(tempRemuxedFile.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
                         val muxerTrackIndex = muxer.addTrack(format)
                         muxer.start()
+                        muxerStarted = true
 
                         val buffer = ByteBuffer.allocateDirect(1024 * 1024)
                         val bufferInfo = MediaCodec.BufferInfo()
@@ -566,15 +567,17 @@ object SongDownloader {
                         }
 
                         muxer.stop()
-                        muxer.release()
+                        muxerStarted = false
                         remuxSuccess = true
-                    } catch (_: Exception) {
-                        remuxSuccess = false
-                    } finally {
-                        extractor.release()
                     }
-                } else {
-                    extractor.release()
+                } catch (_: Exception) {
+                    remuxSuccess = false
+                } finally {
+                    if (muxerStarted) {
+                        runCatching { muxer?.stop() }
+                    }
+                    runCatching { muxer?.release() }
+                    runCatching { extractor.release() }
                 }
             }
 
@@ -633,11 +636,23 @@ try {
         com.kyant.taglib.TagLib.savePropertyMap(fd.dup().detachFd(), propertyMap)
         
         if (tempImageFile.exists() && tempImageFile.length() > 0) {
+            val imgBytes = tempImageFile.readBytes()
+            val detectedMime = when {
+                imgBytes.size >= 4 &&
+                    imgBytes[0] == 0x89.toByte() && imgBytes[1] == 0x50.toByte() &&
+                    imgBytes[2] == 0x4E.toByte() && imgBytes[3] == 0x47.toByte() -> "image/png"
+                imgBytes.size >= 12 &&
+                    imgBytes[0] == 'R'.code.toByte() && imgBytes[1] == 'I'.code.toByte() &&
+                    imgBytes[2] == 'F'.code.toByte() && imgBytes[3] == 'F'.code.toByte() &&
+                    imgBytes[8] == 'W'.code.toByte() && imgBytes[9] == 'E'.code.toByte() &&
+                    imgBytes[10] == 'B'.code.toByte() && imgBytes[11] == 'P'.code.toByte() -> "image/webp"
+                else -> "image/jpeg"
+            }
             val picture = com.kyant.taglib.Picture(
-                data = tempImageFile.readBytes(),
+                data = imgBytes,
                 description = "Front Cover",
                 pictureType = "Front Cover",
-                mimeType = "image/jpeg"
+                mimeType = detectedMime
             )
             com.kyant.taglib.TagLib.savePictures(fd.dup().detachFd(), arrayOf(picture))
         }
