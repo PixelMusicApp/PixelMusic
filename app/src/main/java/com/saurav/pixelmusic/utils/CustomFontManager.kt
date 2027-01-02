@@ -482,11 +482,25 @@ object CustomFontManager {
             if (conn.responseCode !in 200..299) {
                 throw IllegalStateException("Failed to download font file (HTTP ${conn.responseCode}).")
             }
+            val maxFontBytes = 15L * 1024L * 1024L
             conn.inputStream.use { input ->
                 target.outputStream().use { output ->
-                    input.copyTo(output)
+                    val buffer = ByteArray(8192)
+                    var total = 0L
+                    while (true) {
+                        val read = input.read(buffer)
+                        if (read < 0) break
+                        total += read
+                        if (total > maxFontBytes) {
+                            throw IllegalStateException("Font file exceeds 15 MB limit.")
+                        }
+                        output.write(buffer, 0, read)
+                    }
                 }
             }
+        } catch (t: Throwable) {
+            runCatching { target.delete() }
+            throw t
         } finally {
             conn.disconnect()
         }

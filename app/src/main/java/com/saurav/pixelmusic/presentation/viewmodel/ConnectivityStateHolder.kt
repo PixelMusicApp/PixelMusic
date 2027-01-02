@@ -289,7 +289,12 @@ class ConnectivityStateHolder @Inject constructor(
                 }
             }
             runCatching {
-                context.registerReceiver(wifiStateReceiver, IntentFilter(WifiManager.WIFI_STATE_CHANGED_ACTION))
+                androidx.core.content.ContextCompat.registerReceiver(
+                    context,
+                    wifiStateReceiver,
+                    IntentFilter(WifiManager.WIFI_STATE_CHANGED_ACTION),
+                    androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED
+                )
             }
 
             bluetoothStateReceiver = object : BroadcastReceiver() {
@@ -322,14 +327,16 @@ class ConnectivityStateHolder @Inject constructor(
                 }
             }
             runCatching {
-                context.registerReceiver(
+                androidx.core.content.ContextCompat.registerReceiver(
+                    context,
                     bluetoothStateReceiver,
                     IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED).apply {
                         addAction(BluetoothDevice.ACTION_BOND_STATE_CHANGED)
                         addAction(BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED)
                         addAction(BluetoothHeadset.ACTION_CONNECTION_STATE_CHANGED)
                         addAction(BluetoothDevice.ACTION_FOUND)
-                    }
+                    },
+                    androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED
                 )
             }
 
