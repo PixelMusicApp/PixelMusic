@@ -28,7 +28,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -251,6 +251,14 @@ fun NewReleasesScreen(
                             )
                         }
 
+                        val carouselAlbums = remember(albums) { albums.drop(2).take(12) }
+                        val moreAlbums = remember(albums) { albums.drop(14) }
+                        val featuredCardScrim = remember {
+                            Brush.verticalGradient(
+                                listOf(Color.Transparent, Color.Black.copy(alpha = 0.85f))
+                            )
+                        }
+
                         LazyColumn(
                             state = listState,
                             modifier = Modifier
@@ -261,8 +269,7 @@ fun NewReleasesScreen(
                             contentPadding = PaddingValues(
                                 top = if (isLandscape) statusBarTop + 12.dp else 0.dp,
                                 bottom = navBarBottom + MiniPlayerHeight + 28.dp
-                            ),
-                            verticalArrangement = Arrangement.spacedBy(18.dp)
+                            )
                         ) {
                             if (!isLandscape) {
                                 item(key = "nr_hero_header") {
@@ -277,7 +284,11 @@ fun NewReleasesScreen(
                                     }
                                     val collageAlpha by remember {
                                         derivedStateOf {
-                                            (1f - (listState.firstVisibleItemScrollOffset / 520f)).coerceIn(0f, 1f)
+                                            if (listState.firstVisibleItemIndex == 0) {
+                                                (1f - (listState.firstVisibleItemScrollOffset / 520f)).coerceIn(0f, 1f)
+                                            } else {
+                                                0f
+                                            }
                                         }
                                     }
                                     ExpressiveHeroCollageHeader(
@@ -314,7 +325,11 @@ fun NewReleasesScreen(
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .padding(horizontal = 16.dp),
+                                            .padding(
+                                                start = 16.dp,
+                                                end = 16.dp,
+                                                top = if (isLandscape) 0.dp else 18.dp
+                                            ),
                                         horizontalArrangement = Arrangement.spacedBy(14.dp)
                                     ) {
                                         Card(
@@ -335,11 +350,7 @@ fun NewReleasesScreen(
                                                 Box(
                                                     modifier = Modifier
                                                         .fillMaxSize()
-                                                        .background(
-                                                            Brush.verticalGradient(
-                                                                listOf(Color.Transparent, Color.Black.copy(alpha = 0.85f))
-                                                            )
-                                                        )
+                                                        .background(featuredCardScrim)
                                                 )
                                                 Surface(
                                                     shape = RoundedCornerShape(topStart = 8.dp, bottomStart = 8.dp),
@@ -401,11 +412,7 @@ fun NewReleasesScreen(
                                                 Box(
                                                     modifier = Modifier
                                                         .fillMaxSize()
-                                                        .background(
-                                                            Brush.verticalGradient(
-                                                                listOf(Color.Transparent, Color.Black.copy(alpha = 0.85f))
-                                                            )
-                                                        )
+                                                        .background(featuredCardScrim)
                                                 )
                                                 Column(
                                                     modifier = Modifier
@@ -436,7 +443,7 @@ fun NewReleasesScreen(
                             }
 
                             // Albums & singles horizontal carousel
-                            if (albums.size > 2) {
+                            if (carouselAlbums.isNotEmpty()) {
                                 item(key = "albums_header") {
                                     Text(
                                         text = "Albums & singles",
@@ -444,16 +451,21 @@ fun NewReleasesScreen(
                                         fontWeight = FontWeight.Bold,
                                         style = MaterialTheme.typography.titleLarge,
                                         color = MaterialTheme.colorScheme.onSurface,
-                                        modifier = Modifier.padding(horizontal = 20.dp)
+                                        modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 18.dp)
                                     )
                                 }
 
                                 item(key = "albums_carousel") {
                                     LazyRow(
+                                        modifier = Modifier.padding(top = 18.dp),
                                         contentPadding = PaddingValues(horizontal = 16.dp),
                                         horizontalArrangement = Arrangement.spacedBy(14.dp)
                                     ) {
-                                        items(albums.drop(2).take(12), key = { "album_h_${it.browseId}" }) { album ->
+                                        itemsIndexed(
+                                            items = carouselAlbums,
+                                            key = { index, album -> "album_h_${album.browseId}_$index" },
+                                            contentType = { _, _ -> "album_carousel_card" }
+                                        ) { _, album ->
                                             Column(
                                                 modifier = Modifier
                                                     .width(142.dp)
@@ -489,8 +501,8 @@ fun NewReleasesScreen(
                                 }
                             }
 
-                            // More to explore expressive grouped list
-                            if (albums.size > 14) {
+                            // More to explore expressive grouped list (lazily composed per row)
+                            if (moreAlbums.isNotEmpty()) {
                                 item(key = "more_header") {
                                     Text(
                                         text = "More to explore",
@@ -498,64 +510,65 @@ fun NewReleasesScreen(
                                         fontWeight = FontWeight.Bold,
                                         style = MaterialTheme.typography.titleLarge,
                                         color = MaterialTheme.colorScheme.onSurface,
-                                        modifier = Modifier.padding(horizontal = 20.dp)
+                                        modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 18.dp)
                                     )
                                 }
 
-                                item(key = "more_to_explore_group") {
-                                    val moreAlbums = remember(albums) { albums.drop(14) }
-                                    Column(
+                                itemsIndexed(
+                                    items = moreAlbums,
+                                    key = { index, album -> "more_${album.browseId}_$index" },
+                                    contentType = { _, _ -> "more_album_row" }
+                                ) { index, album ->
+                                    val cardShape = remember(index, moreAlbums.size) {
+                                        expressiveGroupedCardShape(index, moreAlbums.size)
+                                    }
+                                    Surface(
+                                        onClick = { navController.navigateSafely(Screen.AlbumDetail.createRoute(album.browseId)) },
+                                        shape = cardShape,
+                                        color = MaterialTheme.colorScheme.surfaceContainerLow,
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .padding(horizontal = 16.dp),
-                                        verticalArrangement = Arrangement.spacedBy(ExpressiveGroupedCardSpacing)
+                                            .padding(
+                                                start = 16.dp,
+                                                end = 16.dp,
+                                                top = if (index == 0) 18.dp else ExpressiveGroupedCardSpacing
+                                            )
+                                            .expressiveTapColorWave(
+                                                waveColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.20f),
+                                                shape = cardShape
+                                            )
                                     ) {
-                                        moreAlbums.forEachIndexed { index, album ->
-                                            val cardShape = expressiveGroupedCardShape(index, moreAlbums.size)
-                                            Surface(
-                                                onClick = { navController.navigateSafely(Screen.AlbumDetail.createRoute(album.browseId)) },
-                                                shape = cardShape,
-                                                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .expressiveTapColorWave(
-                                                        waveColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.20f),
-                                                        shape = cardShape
-                                                    )
-                                            ) {
-                                                Row(
-                                                    modifier = Modifier
-                                                        .fillMaxWidth()
-                                                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                                                    verticalAlignment = Alignment.CenterVertically
-                                                ) {
-                                                    SmartImage(
-                                                        model = album.thumbnail,
-                                                        contentDescription = album.title,
-                                                        contentScale = ContentScale.Crop,
-                                                        shape = RoundedCornerShape(10.dp),
-                                                        modifier = Modifier.size(54.dp)
-                                                    )
-                                                    Spacer(modifier = Modifier.width(14.dp))
-                                                    Column(modifier = Modifier.weight(1f)) {
-                                                        Text(
-                                                            text = album.title,
-                                                            fontFamily = GoogleSansRounded,
-                                                            style = MaterialTheme.typography.titleSmall,
-                                                            fontWeight = FontWeight.SemiBold,
-                                                            color = MaterialTheme.colorScheme.onSurface,
-                                                            maxLines = 1,
-                                                            overflow = TextOverflow.Ellipsis
-                                                        )
-                                                        Text(
-                                                            text = album.artists?.firstOrNull()?.name ?: "Album",
-                                                            style = MaterialTheme.typography.bodySmall,
-                                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                            maxLines = 1,
-                                                            overflow = TextOverflow.Ellipsis
-                                                        )
-                                                    }
-                                                }
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            SmartImage(
+                                                model = album.thumbnail,
+                                                contentDescription = album.title,
+                                                contentScale = ContentScale.Crop,
+                                                shape = RoundedCornerShape(10.dp),
+                                                modifier = Modifier.size(54.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(14.dp))
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = album.title,
+                                                    fontFamily = GoogleSansRounded,
+                                                    style = MaterialTheme.typography.titleSmall,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = MaterialTheme.colorScheme.onSurface,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                Text(
+                                                    text = album.artists?.firstOrNull()?.name ?: "Album",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
                                             }
                                         }
                                     }
