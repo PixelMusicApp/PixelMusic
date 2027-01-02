@@ -3986,7 +3986,7 @@ class MusicService : MediaLibraryService() {
 
     private fun applyCurrentFirstShuffleOrder() {
         if (isApplyingShuffleOrder) return
-        val exoPlayer = engine.masterPlayer
+        val exoPlayer = engine.masterPlayer as? androidx.media3.exoplayer.ExoPlayer ?: return
         val count = exoPlayer.mediaItemCount
         if (count <= 1) return
 

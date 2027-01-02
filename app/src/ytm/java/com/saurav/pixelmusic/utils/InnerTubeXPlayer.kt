@@ -52,7 +52,6 @@ object InnerTubeXPlayer {
     private var applicationContext: Context? = null
 
     @Volatile
-    @Volatile
     private var currentBundle: ExtractionBundle? = null
 
     @Volatile
