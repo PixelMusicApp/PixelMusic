@@ -101,6 +101,11 @@
 -keep class com.saurav.pixelmusic.data.database.LyricsEntity { *; }
 -keep class com.saurav.pixelmusic.data.database.SearchHistoryEntity { *; }
 -keep class com.saurav.pixelmusic.data.database.TransitionRuleEntity { *; }
+-keep class com.saurav.pixelmusic.data.database.AiUsageEntity { *; }
+-keep class com.saurav.pixelmusic.data.DailyMixManager$SongEngagementStats { *; }
+-keep class com.saurav.pixelmusic.data.remote.lyrics_providers.spotify.SecretData { *; }
+-keep class com.saurav.pixelmusic.data.stats.PlaybackStatsRepository$PlaybackEvent { *; }
+-keep class com.saurav.pixelmusic.data.repository.LyricsRepositoryImpl$LyricsData { *; }
 
 # Please add these rules to your existing keep rules in order to suppress warnings.
 # This is generated automatically by the Android Gradle plugin.

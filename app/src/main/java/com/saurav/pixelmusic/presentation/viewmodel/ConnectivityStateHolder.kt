@@ -34,6 +34,8 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.launch
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -134,8 +136,8 @@ class ConnectivityStateHolder @Inject constructor(
     private var audioDeviceCallback: android.media.AudioDeviceCallback? = null
 
     private val initScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private var isInitialized = false
-    private val discoveredBluetoothAudioDevices = linkedMapOf<String, BluetoothAudioDeviceState>()
+    private val isInitialized = AtomicBoolean(false)
+    private val discoveredBluetoothAudioDevices = ConcurrentHashMap<String, BluetoothAudioDeviceState>()
 
     /**
      * Evaluates whether the active connection is mobile data or a metered network.
@@ -225,8 +227,7 @@ class ConnectivityStateHolder @Inject constructor(
      * Initialize connectivity monitoring. Should be called once from ViewModel.
      */
     fun initialize() {
-        if (isInitialized) return
-        isInitialized = true
+        if (!isInitialized.compareAndSet(false, true)) return
 
         // Initial network state check (fast) so metered/online status is immediately ready
         val activeNetwork = connectivityManager.activeNetwork
@@ -688,6 +689,6 @@ class ConnectivityStateHolder @Inject constructor(
         discoveredBluetoothAudioDevices.clear()
         _bluetoothAudioDeviceStates.value = emptyList()
         _bluetoothAudioDevices.value = emptyList()
-        isInitialized = false
+        isInitialized.set(false)
     }
 }

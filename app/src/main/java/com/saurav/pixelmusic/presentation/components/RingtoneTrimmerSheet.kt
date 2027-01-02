@@ -86,20 +86,38 @@ fun RingtoneTrimmerSheet(
         isLoadingWaveform = false
     }
 
+    val currentStartMs by rememberUpdatedState(startMs)
+    val currentEndMs by rememberUpdatedState(endMs)
+
     DisposableEffect(song.id) {
-        val prepared = runCatching {
+        mediaPlayerPrepared = false
+        var disposed = false
+        runCatching {
+            mediaPlayer.setOnPreparedListener {
+                if (!disposed) {
+                    mediaPlayerPrepared = true
+                }
+            }
+            mediaPlayer.setOnErrorListener { _, _, _ ->
+                if (!disposed) {
+                    mediaPlayerPrepared = false
+                }
+                true
+            }
             val file = song.path.takeIf { it.isNotBlank() }?.let(::File)
             if (file != null && file.exists()) {
                 mediaPlayer.setDataSource(file.absolutePath)
             } else {
                 mediaPlayer.setDataSource(context, Uri.parse(song.contentUriString))
             }
-            mediaPlayer.prepare()
-            true
-        }.getOrDefault(false)
-        mediaPlayerPrepared = prepared
+            mediaPlayer.prepareAsync()
+        }.onFailure {
+            mediaPlayerPrepared = false
+        }
 
         onDispose {
+            disposed = true
+            mediaPlayerPrepared = false
             runCatching {
                 if (mediaPlayer.isPlaying) mediaPlayer.stop()
                 mediaPlayer.release()
@@ -107,19 +125,21 @@ fun RingtoneTrimmerSheet(
         }
     }
 
-    LaunchedEffect(isPreviewPlaying, startMs, endMs, mediaPlayerPrepared) {
+    LaunchedEffect(isPreviewPlaying, mediaPlayerPrepared) {
         if (!isPreviewPlaying || !mediaPlayerPrepared) return@LaunchedEffect
         onPauseMainPlayer()
         runCatching {
-            mediaPlayer.seekTo(startMs.toInt())
+            mediaPlayer.seekTo(currentStartMs.toInt())
             mediaPlayer.start()
         }
         while (isPreviewPlaying) {
-            val pos = runCatching { mediaPlayer.currentPosition.toLong() }.getOrDefault(startMs)
-            previewPositionMs = pos.coerceIn(startMs, endMs)
-            if (pos >= endMs) {
-                runCatching { mediaPlayer.seekTo(startMs.toInt()) }
-                previewPositionMs = startMs
+            val boundStart = currentStartMs
+            val boundEnd = currentEndMs.coerceAtLeast(boundStart)
+            val pos = runCatching { mediaPlayer.currentPosition.toLong() }.getOrDefault(boundStart)
+            previewPositionMs = pos.coerceIn(boundStart, boundEnd)
+            if (pos < boundStart || pos >= boundEnd) {
+                runCatching { mediaPlayer.seekTo(boundStart.toInt()) }
+                previewPositionMs = boundStart
             }
             delay(50)
         }
@@ -202,7 +222,7 @@ fun RingtoneTrimmerSheet(
                             Settings.ACTION_MANAGE_WRITE_SETTINGS,
                             Uri.parse("package:${context.packageName}")
                         )
-                        context.startActivity(intent)
+                        runCatching { context.startActivity(intent) }
                     }
                 ) {
                     Text(stringResource(R.string.ringtone_permission_action))

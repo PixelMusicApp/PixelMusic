@@ -42,9 +42,9 @@ sealed class Screen(val route: String) {
     }
 
     object SettingsCategory : Screen("settings_category/{categoryId}?highlight={highlight}") {
-        fun createRoute(categoryId: String) = "settings_category/$categoryId"
+        fun createRoute(categoryId: String) = "settings_category/${Uri.encode(categoryId)}"
         fun createRouteWithHighlight(categoryId: String, highlightTitle: String) =
-            "settings_category/$categoryId?highlight=${Uri.encode(highlightTitle)}"
+            "settings_category/${Uri.encode(categoryId)}?highlight=${Uri.encode(highlightTitle)}"
     }
 
     object PaletteStyle : Screen("palette_style_settings")
@@ -53,7 +53,7 @@ sealed class Screen(val route: String) {
     object MusicLiveWallpaper : Screen("music_live_wallpaper")
     object WidgetStudio : Screen("widget_studio")
     object PlaylistDetail : Screen("playlist_detail/{playlistId}") {
-        fun createRoute(playlistId: String) = "playlist_detail/$playlistId"
+        fun createRoute(playlistId: String) = "playlist_detail/${Uri.encode(playlistId)}"
     }
 
     object SmartMix : Screen("smart_mix")
@@ -81,25 +81,26 @@ sealed class Screen(val route: String) {
 
     object AlbumDetail : Screen("album_detail/{albumId}") {
         fun createRoute(albumId: Long) = "album_detail/$albumId"
-        fun createRoute(albumId: String) = "album_detail/$albumId"
+        fun createRoute(albumId: String) = "album_detail/${Uri.encode(albumId)}"
     }
 
     object ArtistDetail : Screen("artist_detail/{artistId}") {
         fun createRoute(artistId: Long) = "artist_detail/$artistId"
-        fun createRoute(artistId: String) = "artist_detail/$artistId"
+        fun createRoute(artistId: String) = "artist_detail/${Uri.encode(artistId)}"
     }
 
     object ArtistAlbumsAll : Screen("artist_albums_all/{artistId}/{type}") {
-        fun createRoute(artistId: String, type: String) = "artist_albums_all/$artistId/$type"
+        fun createRoute(artistId: String, type: String) =
+            "artist_albums_all/${Uri.encode(artistId)}/${Uri.encode(type)}"
     }
 
     object ArtistSongsAll : Screen("artist_songs_all/{artistId}") {
-        fun createRoute(artistId: String) = "artist_songs_all/$artistId"
+        fun createRoute(artistId: String) = "artist_songs_all/${Uri.encode(artistId)}"
     }
 
     object EditTransition : Screen("edit_transition?playlistId={playlistId}") {
         fun createRoute(playlistId: String?) =
-            if (playlistId != null) "edit_transition?playlistId=$playlistId" else "edit_transition"
+            if (playlistId != null) "edit_transition?playlistId=${Uri.encode(playlistId)}" else "edit_transition"
     }
 
     object Activity : Screen("activity")

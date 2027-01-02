@@ -120,9 +120,13 @@ fun LyricsProvidersReorderSheet(
     SmoothModalBottomSheet(
         onDismissRequest = {
             if (localOrder != savedOrder) {
-                scope.launch { PixelMusicLyricsPreferences.setProviderOrder(context, localOrder) }
+                scope.launch {
+                    PixelMusicLyricsPreferences.setProviderOrder(context, localOrder)
+                    onDismiss()
+                }
+            } else {
+                onDismiss()
             }
-            onDismiss()
         },
         sheetState = sheetState,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -285,9 +289,13 @@ fun LyricsProvidersReorderSheet(
             Button(
                 onClick = {
                     if (localOrder != savedOrder) {
-                        scope.launch { PixelMusicLyricsPreferences.setProviderOrder(context, localOrder) }
+                        scope.launch {
+                            PixelMusicLyricsPreferences.setProviderOrder(context, localOrder)
+                            onDismiss()
+                        }
+                    } else {
+                        onDismiss()
                     }
-                    onDismiss()
                 },
                 shape = CircleShape,
                 modifier = Modifier

@@ -511,8 +511,11 @@ class WrappedViewModel @Inject constructor(
                 return
             }
 
-            val isReady = withTimeoutOrNull(READY_TIMEOUT_MS) { readyDeferred.await() } == true
-            incoming.removeListener(readyListener)
+            val isReady = try {
+                withTimeoutOrNull(READY_TIMEOUT_MS) { readyDeferred.await() } == true
+            } finally {
+                incoming.removeListener(readyListener)
+            }
 
             if (!isReady || _uiState.value.isAudioPaused) {
                 runCatching {
@@ -552,23 +555,25 @@ class WrappedViewModel @Inject constructor(
             }
 
             val startOutgoingVol = outgoing?.volume ?: 0f
-            for (i in 1..CROSSFADE_STEPS) {
-                delay(CROSSFADE_STEP_MS)
-                if (_uiState.value.isAudioPaused) break
-                val t = i.toFloat() / CROSSFADE_STEPS.toFloat()
-                // Equal-power sin/cos curve keeps perceived loudness steady throughout the transition
-                val inGain = sin(t * PI / 2.0).toFloat()
-                val outGain = cos(t * PI / 2.0).toFloat()
-                incoming.volume = (inGain * TARGET_VOLUME).coerceIn(0f, TARGET_VOLUME)
-                if (outgoing != null && startOutgoingVol > 0f) {
-                    outgoing.volume = (outGain * startOutgoingVol).coerceIn(0f, startOutgoingVol)
+            try {
+                for (i in 1..CROSSFADE_STEPS) {
+                    delay(CROSSFADE_STEP_MS)
+                    if (_uiState.value.isAudioPaused) break
+                    val t = i.toFloat() / CROSSFADE_STEPS.toFloat()
+                    // Equal-power sin/cos curve keeps perceived loudness steady throughout the transition
+                    val inGain = sin(t * PI / 2.0).toFloat()
+                    val outGain = cos(t * PI / 2.0).toFloat()
+                    incoming.volume = (inGain * TARGET_VOLUME).coerceIn(0f, TARGET_VOLUME)
+                    if (outgoing != null && startOutgoingVol > 0f) {
+                        outgoing.volume = (outGain * startOutgoingVol).coerceIn(0f, startOutgoingVol)
+                    }
                 }
-            }
-
-            runCatching {
-                outgoing?.volume = 0f
-                outgoing?.pause()
-                outgoing?.clearMediaItems()
+            } finally {
+                runCatching {
+                    outgoing?.volume = 0f
+                    outgoing?.pause()
+                    outgoing?.clearMediaItems()
+                }
             }
         }
     }

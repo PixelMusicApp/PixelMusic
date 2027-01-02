@@ -324,7 +324,7 @@ class ListeningStatsTracker @Inject constructor(
 
     @Synchronized
     fun onCleared() {
-        finalizeCurrentSession(forceSynchronousPersistence = true)
+        finalizeCurrentSession(forceSynchronousPersistence = false)
         scope = null
     }
 
