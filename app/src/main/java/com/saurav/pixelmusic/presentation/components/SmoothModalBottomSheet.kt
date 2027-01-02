@@ -48,26 +48,31 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.SheetState
-import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
 import androidx.compose.material3.contentColorFor
-import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -244,11 +249,23 @@ val BottomSheetBackdropShapes: Array<RoundedCornerShape> =
 object BottomSheetSceneController {
     private val nextId = AtomicInteger(1)
     private val activeSheetPresence = HashMap<Int, Float>()
+    private val animatingSheets = HashSet<Int>()
 
     var livePresence by mutableFloatStateOf(0f)
         private set
 
+    @Volatile
+    var isAnySheetAnimating: Boolean = false
+        private set
+
     fun allocateSheetId(): Int = nextId.getAndIncrement()
+
+    fun setSheetAnimating(id: Int, animating: Boolean) {
+        val changed = if (animating) animatingSheets.add(id) else animatingSheets.remove(id)
+        if (changed) {
+            isAnySheetAnimating = animatingSheets.isNotEmpty()
+        }
+    }
 
     fun updateSheetPresence(id: Int, presence: Float) {
         val clamped = presence.coerceIn(0f, 1f)
@@ -261,6 +278,9 @@ object BottomSheetSceneController {
     }
 
     fun removeSheet(id: Int) {
+        if (animatingSheets.remove(id)) {
+            isAnySheetAnimating = animatingSheets.isNotEmpty()
+        }
         if (activeSheetPresence.remove(id) != null) {
             recomputePresence()
         }
@@ -273,6 +293,142 @@ object BottomSheetSceneController {
         }
         if (maxVal == 0f || maxVal == 1f || abs(maxVal - livePresence) >= 0.002f) {
             livePresence = maxVal
+        }
+    }
+}
+
+private class BottomSheetOverlayEntry(
+    val id: Int,
+    val content: MutableState<@Composable () -> Unit>,
+)
+
+/**
+ * In-window overlay host mounted once at the root of [com.saurav.pixelmusic.MainActivity].
+ * Rendering [SmoothModalBottomSheet] inside the Activity's single ViewRootImpl eliminates
+ * per-open Android Dialog window/Surface creation stalls, focus transitions, and dual-window
+ * frame desync between the rising sheet and the receding backdrop.
+ */
+@Stable
+class BottomSheetOverlayHostState {
+    internal val entries = mutableStateListOf<BottomSheetOverlayEntry>()
+
+    internal fun upsert(id: Int, content: @Composable () -> Unit) {
+        val existing = entries.firstOrNull { it.id == id }
+        if (existing != null) {
+            existing.content.value = content
+        } else {
+            entries.add(BottomSheetOverlayEntry(id, mutableStateOf(content)))
+        }
+    }
+
+    internal fun remove(id: Int) {
+        entries.removeAll { it.id == id }
+    }
+}
+
+val LocalBottomSheetOverlayHost = staticCompositionLocalOf<BottomSheetOverlayHostState?> { null }
+
+@Composable
+fun BottomSheetOverlayHost(
+    hostState: BottomSheetOverlayHostState,
+    modifier: Modifier = Modifier,
+) {
+    if (hostState.entries.isEmpty()) return
+    Box(modifier = modifier.fillMaxSize()) {
+        for (entry in hostState.entries) {
+            key(entry.id) {
+                entry.content.value()
+            }
+        }
+    }
+}
+
+@Composable
+private fun SheetWindowOrOverlay(
+    entryId: Int,
+    shouldDismissOnBackPress: Boolean,
+    isDismissing: Boolean,
+    onBack: () -> Unit,
+    body: @Composable (isDialogFallback: Boolean) -> Unit,
+) {
+    val localView = LocalView.current
+    val isInsideDialogWindow = remember(localView) {
+        var parent = localView.parent
+        var found = false
+        while (parent != null) {
+            if (parent is DialogWindowProvider) {
+                found = true
+                break
+            }
+            parent = parent.parent
+        }
+        found
+    }
+    val overlayHost = LocalBottomSheetOverlayHost.current
+    if (overlayHost != null && !isInsideDialogWindow) {
+        val callerColorScheme = MaterialTheme.colorScheme
+        val callerTypography = MaterialTheme.typography
+        val callerShapes = MaterialTheme.shapes
+        val callerLifecycleOwner = LocalLifecycleOwner.current
+        val latestOnBack by rememberUpdatedState(onBack)
+        val latestBody by rememberUpdatedState(body)
+
+        SideEffect {
+            overlayHost.upsert(entryId) {
+                BackHandler(enabled = !isDismissing && shouldDismissOnBackPress) {
+                    latestOnBack()
+                }
+                MaterialTheme(
+                    colorScheme = callerColorScheme,
+                    typography = callerTypography,
+                    shapes = callerShapes,
+                ) {
+                    CompositionLocalProvider(LocalLifecycleOwner provides callerLifecycleOwner) {
+                        latestBody(false)
+                    }
+                }
+            }
+        }
+        DisposableEffect(overlayHost, entryId) {
+            onDispose {
+                overlayHost.remove(entryId)
+            }
+        }
+    } else {
+        Dialog(
+            onDismissRequest = { if (!isDismissing) onBack() },
+            properties = DialogProperties(
+                dismissOnBackPress = false,
+                dismissOnClickOutside = false,
+                usePlatformDefaultWidth = false,
+                decorFitsSystemWindows = false
+            )
+        ) {
+            val dialogView = LocalView.current
+            DisposableEffect(dialogView) {
+                (dialogView.parent as? DialogWindowProvider)?.window?.setDimAmount(0f)
+                onDispose { }
+            }
+
+            DisposableEffect(dialogView, shouldDismissOnBackPress) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && shouldDismissOnBackPress) {
+                    val dispatcher = dialogView.findOnBackInvokedDispatcher()
+                    val callback = OnBackInvokedCallback { onBack() }
+                    dispatcher?.registerOnBackInvokedCallback(
+                        OnBackInvokedDispatcher.PRIORITY_DEFAULT,
+                        callback
+                    )
+                    onDispose { dispatcher?.unregisterOnBackInvokedCallback(callback) }
+                } else {
+                    onDispose { }
+                }
+            }
+
+            BackHandler(enabled = !isDismissing && shouldDismissOnBackPress) {
+                onBack()
+            }
+
+            body(true)
         }
     }
 }
@@ -345,6 +501,7 @@ fun SmoothModalBottomSheet(
 
     // In landscape mode, present bottom sheets as a GPU-driven right-side modal panel.
     if (isLandscape) {
+        val sheetId = remember { BottomSheetSceneController.allocateSheetId() }
         val density = LocalDensity.current
         val panelWidthDp = (configuration.screenWidthDp.dp * 0.50f).coerceIn(320.dp, 460.dp)
         val panelWidthPx = with(density) { panelWidthDp.toPx() }
@@ -354,6 +511,17 @@ fun SmoothModalBottomSheet(
         var isDismissing by remember { mutableStateOf(false) }
 
         fun currentLandscapeOffset(): Float = if (isDragging) dragOffset else offset.value
+
+        DisposableEffect(sheetId) {
+            onDispose { BottomSheetSceneController.removeSheet(sheetId) }
+        }
+
+        SideEffect {
+            BottomSheetSceneController.setSheetAnimating(
+                sheetId,
+                isDragging || offset.isRunning || isDismissing
+            )
+        }
 
         LaunchedEffect(Unit) {
             withFrameNanos { }
@@ -391,45 +559,19 @@ fun SmoothModalBottomSheet(
                         }
                     }
                 } finally {
+                    BottomSheetSceneController.removeSheet(sheetId)
                     latestOnDismissRequest()
                     afterDismiss?.invoke()
                 }
             }
         }
 
-        Dialog(
-            onDismissRequest = { dismissRightSheetSmoothly() },
-            properties = DialogProperties(
-                dismissOnBackPress = false,
-                dismissOnClickOutside = false,
-                usePlatformDefaultWidth = false,
-                decorFitsSystemWindows = false
-            )
-        ) {
-            val dialogView = LocalView.current
-            DisposableEffect(dialogView) {
-                (dialogView.parent as? DialogWindowProvider)?.window?.setDimAmount(0f)
-                onDispose { }
-            }
-
-            DisposableEffect(dialogView, properties.shouldDismissOnBackPress) {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && properties.shouldDismissOnBackPress) {
-                    val dispatcher = dialogView.findOnBackInvokedDispatcher()
-                    val callback = OnBackInvokedCallback { dismissRightSheetSmoothly() }
-                    dispatcher?.registerOnBackInvokedCallback(
-                        OnBackInvokedDispatcher.PRIORITY_DEFAULT,
-                        callback
-                    )
-                    onDispose { dispatcher?.unregisterOnBackInvokedCallback(callback) }
-                } else {
-                    onDispose { }
-                }
-            }
-
-            BackHandler(enabled = !isDismissing && properties.shouldDismissOnBackPress) {
-                dismissRightSheetSmoothly()
-            }
-
+        SheetWindowOrOverlay(
+            entryId = sheetId,
+            shouldDismissOnBackPress = properties.shouldDismissOnBackPress,
+            isDismissing = isDismissing,
+            onBack = { dismissRightSheetSmoothly() },
+        ) { isDialogFallback ->
             val landscapePreviewContent = topPreviewContent ?: floatingOverlayPreviewContent
             val effectiveScrimAlpha = if (landscapePreviewContent != null) 0.66f else MaxScrimAlpha
             Box(modifier = Modifier.fillMaxSize()) {
@@ -593,8 +735,10 @@ fun SmoothModalBottomSheet(
                             content()
                         }
                     }
-                    SourceSyncBeaconHost(usePopup = true)
-                    PixelToastHost(usePopup = true)
+                    if (isDialogFallback) {
+                        SourceSyncBeaconHost(usePopup = true)
+                        PixelToastHost(usePopup = true)
+                    }
                 }
             }
         }
@@ -628,11 +772,16 @@ fun SmoothModalBottomSheet(
         }
     }
 
-    // Hold entrance until the sheet is measured and committed on-screen for one frame
-    // so Dialog creation never eats the start of the opening spring.
+    SideEffect {
+        BottomSheetSceneController.setSheetAnimating(
+            sheetId,
+            isDragging || offset.isRunning || isDismissing
+        )
+    }
+
+    // Hold entrance until the sheet is measured so translationY starts cleanly from below.
     LaunchedEffect(Unit) {
         snapshotFlow { sheetHeightPx }.first { it > 0f }
-        withFrameNanos { }
         if (!isDismissing && !isDragging) {
             if (!AppMotion.enabled) {
                 offset.snapTo(0f)
@@ -792,41 +941,12 @@ fun SmoothModalBottomSheet(
 
     val maxSheetHeightDp = (configuration.screenHeightDp * MaxSheetHeightFraction).dp
 
-    Dialog(
-        onDismissRequest = {
-            if (!isDismissing) dismissSmoothly()
-        },
-        properties = DialogProperties(
-            dismissOnBackPress = false,
-            dismissOnClickOutside = false,
-            usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = false
-        )
-    ) {
-        val dialogView = LocalView.current
-        DisposableEffect(dialogView) {
-            (dialogView.parent as? DialogWindowProvider)?.window?.setDimAmount(0f)
-            onDispose { }
-        }
-
-        DisposableEffect(dialogView, properties.shouldDismissOnBackPress) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && properties.shouldDismissOnBackPress) {
-                val dispatcher = dialogView.findOnBackInvokedDispatcher()
-                val callback = OnBackInvokedCallback { dismissSmoothly() }
-                dispatcher?.registerOnBackInvokedCallback(
-                    OnBackInvokedDispatcher.PRIORITY_DEFAULT,
-                    callback
-                )
-                onDispose { dispatcher?.unregisterOnBackInvokedCallback(callback) }
-            } else {
-                onDispose { }
-            }
-        }
-
-        BackHandler(enabled = !isDismissing && properties.shouldDismissOnBackPress) {
-            dismissSmoothly()
-        }
-
+    SheetWindowOrOverlay(
+        entryId = sheetId,
+        shouldDismissOnBackPress = properties.shouldDismissOnBackPress,
+        isDismissing = isDismissing,
+        onBack = { dismissSmoothly() },
+    ) { isDialogFallback ->
         val density = LocalDensity.current
         val statusBarTopPx = WindowInsets.statusBars.getTop(density).toFloat()
         val floatingTopPadPx = with(density) { 12.dp.toPx() }
@@ -1030,8 +1150,10 @@ fun SmoothModalBottomSheet(
                         }
                     }
                 }
-                SourceSyncBeaconHost(usePopup = true)
-                PixelToastHost(usePopup = true)
+                if (isDialogFallback) {
+                    SourceSyncBeaconHost(usePopup = true)
+                    PixelToastHost(usePopup = true)
+                }
             }
 
             // Floating overlay preview rendered ABOVE the wavy sheet so tall previews can span

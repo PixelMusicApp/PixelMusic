@@ -70,7 +70,8 @@ fun rememberAppBackdropState(
         {
             backdropFreeze.frozen() ||
                 navTransitionFreeze.frozen() ||
-                floatingNavBarScrollConnection.isScrolling()
+                floatingNavBarScrollConnection.isScrolling() ||
+                com.saurav.pixelmusic.presentation.components.BottomSheetSceneController.isAnySheetAnimating
         }
     }
 

@@ -1333,6 +1333,9 @@ class MainActivity : ComponentActivity() {
             currentRoute = currentRoute,
             floatingNavBarScrollConnection = floatingNavBarScrollConnection
         )
+        val bottomSheetOverlayHostState = remember {
+            com.saurav.pixelmusic.presentation.components.BottomSheetOverlayHostState()
+        }
 
         CompositionLocalProvider(
             LocalAppHapticsConfig provides appHapticsConfig,
@@ -1341,6 +1344,7 @@ class MainActivity : ComponentActivity() {
             LocalMotionBlurEnabled provides (motionBlurEnabled && com.saurav.pixelmusic.utils.AndroidVersionCompat.supportsMotionBlur),
             com.saurav.pixelmusic.ui.liquidglass.LocalGlassEffectConfig provides liquidGlassConfig,
             com.saurav.pixelmusic.presentation.components.LocalEnergyAuraEnabled provides energyAuraEffectEnabled,
+            com.saurav.pixelmusic.presentation.components.LocalBottomSheetOverlayHost provides bottomSheetOverlayHostState,
             com.saurav.pixelmusic.ui.liquidglass.LocalAppBackdrop provides appBackdropState.appBackdrop,
             com.saurav.pixelmusic.ui.liquidglass.LocalAppBackdropFrozen provides appBackdropState.frozenProvider,
             com.saurav.pixelmusic.ui.liquidglass.LocalAppMotionFrozen provides appBackdropState.motionFrozen
@@ -2149,6 +2153,11 @@ class MainActivity : ComponentActivity() {
                     navController = navController,
                     playerViewModel = playerViewModel,
                     activityViewModel = activityViewModel
+                )
+
+                // 4b. Single-window Modal Bottom Sheet Overlay Host (eliminates per-sheet Dialog stalls)
+                com.saurav.pixelmusic.presentation.components.BottomSheetOverlayHost(
+                    hostState = bottomSheetOverlayHostState
                 )
 
                 // 5. Global Material You Expressive Toast Pill & Top Source Sync Beacon
