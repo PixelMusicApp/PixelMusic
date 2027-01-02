@@ -44,6 +44,8 @@ jobs:
       - name: Build Debug Signed APK
         env:
           EDITION: ${{ github.event.inputs.edition || 'ytm' }}
+          LASTFM_API_KEY: ${{ secrets.LASTFM_API_KEY }}
+          LASTFM_SECRET: ${{ secrets.LASTFM_SECRET }}
         run: |
           if [ "$EDITION" = "offline" ]; then
             TASK=":app:assembleOfflineDebug"
