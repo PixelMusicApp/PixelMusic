@@ -23,7 +23,9 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.RssFeed
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -541,43 +543,46 @@ fun AddRssFeedBottomSheet(
                 .padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "Add Podcast RSS Feed",
-                    fontFamily = GoogleSansRounded,
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = colorScheme.onSurface
-                )
-                IconButton(onClick = onDismiss) {
-                    Icon(Icons.Rounded.Close, contentDescription = "Close")
+            ExpressiveSheetHeader(
+                title = "Add Podcast RSS Feed",
+                subtitle = "Paste a direct feed URL or import OPML. Search podcasts in the main Podcasts bar.",
+                icon = {
+                    Icon(
+                        imageVector = Icons.Rounded.RssFeed,
+                        contentDescription = null,
+                        modifier = Modifier.size(22.dp)
+                    )
+                },
+                trailing = {
+                    IconButton(onClick = onDismiss) {
+                        Icon(Icons.Rounded.Close, contentDescription = "Close", modifier = Modifier.size(20.dp))
+                    }
                 }
-            }
-
-            Text(
-                text = "Paste a direct RSS feed URL or import an OPML file. You can also search podcasts directly from the Podcasts search bar.",
-                style = MaterialTheme.typography.bodySmall,
-                color = colorScheme.onSurfaceVariant
             )
 
-            OutlinedTextField(
+            ExpressiveTextField(
                 value = rssUrlInput,
                 onValueChange = { rssUrlInput = it },
-                placeholder = { Text("https://feeds.example.com/podcast.xml") },
+                label = "RSS Feed URL",
+                placeholder = "https://feeds.example.com/podcast.xml",
+                leadingIcon = {
+                    Icon(Icons.Rounded.Link, contentDescription = null, modifier = Modifier.size(20.dp))
+                },
+                trailingIcon = if (rssUrlInput.isNotBlank()) {
+                    {
+                        IconButton(onClick = { rssUrlInput = "" }) {
+                            Icon(Icons.Rounded.Close, contentDescription = "Clear", modifier = Modifier.size(18.dp))
+                        }
+                    }
+                } else null,
                 singleLine = true,
-                shape = RoundedCornerShape(18.dp),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(
                     onDone = {
                         keyboardController?.hide()
                         subscribeUrl(rssUrlInput, openAfter = true)
                     }
-                ),
-                modifier = Modifier.fillMaxWidth()
+                )
             )
 
             Row(
@@ -591,7 +596,9 @@ fun AddRssFeedBottomSheet(
                     },
                     enabled = rssUrlInput.isNotBlank() && busyFeedUrl == null,
                     shape = CircleShape,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
                 ) {
                     if (busyFeedUrl != null && busyFeedUrl != "opml") {
                         CircularProgressIndicator(
@@ -611,7 +618,8 @@ fun AddRssFeedBottomSheet(
                 FilledTonalButton(
                     onClick = { opmlLauncher.launch(arrayOf("text/xml", "application/xml", "text/x-opml", "*/*")) },
                     enabled = busyFeedUrl == null,
-                    shape = CircleShape
+                    shape = CircleShape,
+                    modifier = Modifier.height(48.dp)
                 ) {
                     Text(
                         text = "Import OPML",
@@ -622,11 +630,9 @@ fun AddRssFeedBottomSheet(
             }
 
             if (!statusMessage.isNullOrBlank()) {
-                Text(
-                    text = statusMessage!!,
-                    fontFamily = GoogleSansRounded,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (isError) colorScheme.error else colorScheme.primary
+                ExpressiveSheetStatusBanner(
+                    message = statusMessage!!,
+                    isError = isError
                 )
             }
         }

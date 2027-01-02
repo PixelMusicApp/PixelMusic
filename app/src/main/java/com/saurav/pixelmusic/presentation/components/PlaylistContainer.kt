@@ -942,20 +942,13 @@ fun CreatePlaylistDialogRedesigned(
                     modifier = Modifier.padding(bottom = 16.dp)
                 )
 
-                OutlinedTextField(
+                ExpressiveTextField(
                     value = playlistName,
                     onValueChange = { playlistName = it },
-                    label = { Text(stringResource(R.string.create_playlist_name_label)) },
-                    placeholder = { Text(stringResource(R.string.create_playlist_name_placeholder)) },
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 16.dp),
-                    singleLine = true,
-                    colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = MaterialTheme.colorScheme.primary,
-                        unfocusedBorderColor = MaterialTheme.colorScheme.outline
-                    )
+                    label = stringResource(R.string.create_playlist_name_label),
+                    placeholder = stringResource(R.string.create_playlist_name_placeholder),
+                    modifier = Modifier.padding(bottom = 16.dp),
+                    singleLine = true
                 )
 
                 if (!isOfflineEdition) {

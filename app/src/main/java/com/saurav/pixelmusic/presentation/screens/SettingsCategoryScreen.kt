@@ -74,8 +74,12 @@ import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.exclude
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -90,11 +94,19 @@ import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Search
+import com.saurav.pixelmusic.presentation.components.ExpressiveSheetHeader
+import com.saurav.pixelmusic.presentation.components.ExpressiveSheetStatusBanner
+import com.saurav.pixelmusic.presentation.components.ExpressiveTextField
 import com.saurav.pixelmusic.presentation.components.SmoothAlertBottomSheet
 import androidx.compose.material3.BottomAppBar
+import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CenterAlignedTopAppBar
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -185,6 +197,7 @@ import com.saurav.pixelmusic.presentation.viewmodel.LyricsRefreshProgress
 import com.saurav.pixelmusic.presentation.viewmodel.PlayerViewModel
 import com.saurav.pixelmusic.presentation.viewmodel.SettingsViewModel
 import com.saurav.pixelmusic.ui.theme.GoogleSansRounded
+import racra.compose.smooth_corner_rect_library.AbsoluteSmoothCornerShape
 import com.saurav.pixelmusic.ui.modifiers.scrollMotionBlur
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.layout.positionInRoot
@@ -1804,21 +1817,21 @@ fun SettingsCategoryScreen(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
                                                     .verticalScroll(rememberScrollState())
-                                                    .navigationBarsPadding()
+                                                    .windowInsetsPadding(WindowInsets.navigationBars.exclude(WindowInsets.ime))
                                                     .padding(horizontal = 20.dp)
-                                                    .padding(bottom = 24.dp),
+                                                    .padding(top = 4.dp, bottom = 24.dp),
                                                 verticalArrangement = Arrangement.spacedBy(12.dp)
                                             ) {
-                                                Text(
-                                                    text = "Network Proxy",
-                                                    style = MaterialTheme.typography.headlineSmall,
-                                                    fontWeight = FontWeight.Bold,
-                                                    modifier = Modifier.padding(top = 6.dp)
-                                                )
-                                                Text(
-                                                    text = "Route streaming, downloads, and add-on traffic through a custom HTTP or SOCKS5 proxy.",
-                                                    style = MaterialTheme.typography.bodyMedium,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                ExpressiveSheetHeader(
+                                                    title = "Network Proxy",
+                                                    subtitle = "Route streaming, downloads, and add-on traffic through HTTP or SOCKS5.",
+                                                    icon = {
+                                                        Icon(
+                                                            imageVector = Icons.Rounded.Public,
+                                                            contentDescription = null,
+                                                            modifier = Modifier.size(22.dp)
+                                                        )
+                                                    }
                                                 )
 
                                                 Row(
@@ -1828,19 +1841,20 @@ fun SettingsCategoryScreen(
                                                     com.saurav.pixelmusic.data.network.AppProxyType.entries.forEach { type ->
                                                         val isSelected = selectedType == type
                                                         Surface(
-                                                            shape = RoundedCornerShape(16.dp),
+                                                            shape = CircleShape,
                                                             color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
                                                             modifier = Modifier
                                                                 .weight(1f)
-                                                                .clip(RoundedCornerShape(16.dp))
+                                                                .clip(CircleShape)
                                                                 .clickable { selectedType = type }
                                                         ) {
                                                             Text(
                                                                 text = type.label,
-                                                                style = MaterialTheme.typography.labelMedium,
+                                                                fontFamily = GoogleSansRounded,
+                                                                style = MaterialTheme.typography.labelLarge,
                                                                 fontWeight = FontWeight.SemiBold,
                                                                 color = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
-                                                                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                                                textAlign = TextAlign.Center,
                                                                 modifier = Modifier.padding(vertical = 12.dp, horizontal = 6.dp)
                                                             )
                                                         }
@@ -1848,43 +1862,48 @@ fun SettingsCategoryScreen(
                                                 }
 
                                                 if (selectedType != com.saurav.pixelmusic.data.network.AppProxyType.NONE) {
-                                                    androidx.compose.material3.OutlinedTextField(
+                                                    ExpressiveTextField(
                                                         value = hostText,
                                                         onValueChange = { hostText = it },
-                                                        label = { Text("Proxy Host / IP") },
-                                                        placeholder = { Text("127.0.0.1") },
-                                                        singleLine = true,
-                                                        modifier = Modifier.fillMaxWidth()
+                                                        label = "Proxy Host / IP",
+                                                        placeholder = "127.0.0.1",
+                                                        leadingIcon = {
+                                                            Icon(Icons.Rounded.Public, contentDescription = null, modifier = Modifier.size(20.dp))
+                                                        },
+                                                        singleLine = true
                                                     )
-                                                    androidx.compose.material3.OutlinedTextField(
+                                                    ExpressiveTextField(
                                                         value = portText,
                                                         onValueChange = { portText = it.filter { ch -> ch.isDigit() } },
-                                                        label = { Text("Port") },
-                                                        placeholder = { Text("8080") },
+                                                        label = "Port",
+                                                        placeholder = "8080",
                                                         singleLine = true,
                                                         keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
                                                             keyboardType = androidx.compose.ui.text.input.KeyboardType.Number
-                                                        ),
-                                                        modifier = Modifier.fillMaxWidth()
+                                                        )
                                                     )
-                                                    androidx.compose.material3.OutlinedTextField(
+                                                    ExpressiveTextField(
                                                         value = usernameText,
                                                         onValueChange = { usernameText = it },
-                                                        label = { Text("Username (optional)") },
-                                                        singleLine = true,
-                                                        modifier = Modifier.fillMaxWidth()
+                                                        label = "Username (optional)",
+                                                        leadingIcon = {
+                                                            Icon(Icons.Outlined.Person, contentDescription = null, modifier = Modifier.size(20.dp))
+                                                        },
+                                                        singleLine = true
                                                     )
-                                                    androidx.compose.material3.OutlinedTextField(
+                                                    ExpressiveTextField(
                                                         value = passwordText,
                                                         onValueChange = { passwordText = it },
-                                                        label = { Text("Password (optional)") },
+                                                        label = "Password (optional)",
+                                                        leadingIcon = {
+                                                            Icon(Icons.Rounded.Lock, contentDescription = null, modifier = Modifier.size(20.dp))
+                                                        },
                                                         singleLine = true,
-                                                        visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
-                                                        modifier = Modifier.fillMaxWidth()
+                                                        visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation()
                                                     )
                                                 }
 
-                                                androidx.compose.material3.Button(
+                                                Button(
                                                     onClick = {
                                                         val parsedPort = portText.toIntOrNull()?.coerceIn(1, 65535) ?: 8080
                                                         settingsViewModel.setNetworkProxySettings(
@@ -1900,10 +1919,16 @@ fun SettingsCategoryScreen(
                                                     },
                                                     enabled = selectedType == com.saurav.pixelmusic.data.network.AppProxyType.NONE ||
                                                         (hostText.isNotBlank() && (portText.toIntOrNull() in 1..65535)),
-                                                    shape = RoundedCornerShape(16.dp),
-                                                    modifier = Modifier.fillMaxWidth()
+                                                    shape = CircleShape,
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .height(50.dp)
                                                 ) {
-                                                    Text("Save Proxy Settings")
+                                                    Text(
+                                                        text = "Save Proxy Settings",
+                                                        fontFamily = GoogleSansRounded,
+                                                        fontWeight = FontWeight.Bold
+                                                    )
                                                 }
                                             }
                                         }
@@ -2738,32 +2763,44 @@ fun SettingsCategoryScreen(
                                                 loginError = null
                                             }
                                         },
-                                        title = { Text(stringResource(R.string.lastfm_login_dialog_title)) },
                                         text = {
                                             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                                Text(
-                                                    text = "Sign in with your Last.fm username (or email) and password.",
-                                                    style = MaterialTheme.typography.bodyMedium,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                ExpressiveSheetHeader(
+                                                    title = stringResource(R.string.lastfm_login_dialog_title),
+                                                    subtitle = "Sign in with your Last.fm username (or email) and password.",
+                                                    icon = {
+                                                        Icon(
+                                                            painter = painterResource(R.drawable.rounded_music_note_24),
+                                                            contentDescription = null,
+                                                            modifier = Modifier.size(22.dp)
+                                                        )
+                                                    }
                                                 )
-                                                OutlinedTextField(
+                                                ExpressiveTextField(
                                                     value = loginUsernameInput,
                                                     onValueChange = {
                                                         loginUsernameInput = it
                                                         loginError = null
                                                     },
-                                                    label = { Text(stringResource(R.string.lastfm_username)) },
+                                                    label = stringResource(R.string.lastfm_username),
+                                                    placeholder = "Username or email",
+                                                    leadingIcon = {
+                                                        Icon(Icons.Outlined.Person, contentDescription = null, modifier = Modifier.size(20.dp))
+                                                    },
                                                     singleLine = true,
-                                                    enabled = !isLoggingIn,
-                                                    modifier = Modifier.fillMaxWidth()
+                                                    enabled = !isLoggingIn
                                                 )
-                                                OutlinedTextField(
+                                                ExpressiveTextField(
                                                     value = loginPasswordInput,
                                                     onValueChange = {
                                                         loginPasswordInput = it
                                                         loginError = null
                                                     },
-                                                    label = { Text(stringResource(R.string.lastfm_password)) },
+                                                    label = stringResource(R.string.lastfm_password),
+                                                    placeholder = "••••••••",
+                                                    leadingIcon = {
+                                                        Icon(Icons.Rounded.Lock, contentDescription = null, modifier = Modifier.size(20.dp))
+                                                    },
                                                     singleLine = true,
                                                     enabled = !isLoggingIn,
                                                     visualTransformation = if (passwordVisible) {
@@ -2791,54 +2828,79 @@ fun SettingsCategoryScreen(
                                                                 }
                                                             )
                                                         }
-                                                    },
-                                                    modifier = Modifier.fillMaxWidth()
+                                                    }
                                                 )
-                                                Row(
+                                                Surface(
+                                                    shape = AbsoluteSmoothCornerShape(18.dp, 60),
+                                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
                                                     modifier = Modifier
                                                         .fillMaxWidth()
+                                                        .clip(AbsoluteSmoothCornerShape(18.dp, 60))
                                                         .clickable(enabled = !isLoggingIn) {
                                                             saveCredentialsOnLogin = !saveCredentialsOnLogin
                                                         }
-                                                        .padding(vertical = 2.dp),
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.SpaceBetween
                                                 ) {
-                                                    Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                                                        Text(
-                                                            text = "Auto re-login",
-                                                            style = MaterialTheme.typography.bodyMedium,
-                                                            color = MaterialTheme.colorScheme.onSurface
+                                                    Row(
+                                                        modifier = Modifier
+                                                            .fillMaxWidth()
+                                                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.SpaceBetween
+                                                    ) {
+                                                        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                                                            Text(
+                                                                text = "Auto re-login",
+                                                                fontFamily = GoogleSansRounded,
+                                                                style = MaterialTheme.typography.titleSmall,
+                                                                fontWeight = FontWeight.SemiBold,
+                                                                color = MaterialTheme.colorScheme.onSurface
+                                                            )
+                                                            Text(
+                                                                text = "Automatically sign back in if your session expires",
+                                                                style = MaterialTheme.typography.bodySmall,
+                                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                            )
+                                                        }
+                                                        com.saurav.pixelmusic.ui.liquidglass.LiquidGlassSwitch(
+                                                            checked = saveCredentialsOnLogin,
+                                                            onCheckedChange = { saveCredentialsOnLogin = it },
+                                                            enabled = !isLoggingIn
+                                                        )
+                                                    }
+                                                }
+                                                Surface(
+                                                    shape = AbsoluteSmoothCornerShape(14.dp, 60),
+                                                    color = MaterialTheme.colorScheme.surfaceContainer,
+                                                    modifier = Modifier.fillMaxWidth()
+                                                ) {
+                                                    Row(
+                                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                                        verticalAlignment = Alignment.Top
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.Outlined.Info,
+                                                            contentDescription = null,
+                                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                            modifier = Modifier.size(16.dp).padding(top = 2.dp)
                                                         )
                                                         Text(
-                                                            text = "Automatically sign back in if your session expires",
+                                                            text = "Credentials are stored locally with AES-256 encryption, only sent to Last.fm to refresh your session, and deleted immediately if turned off or logged out.",
                                                             style = MaterialTheme.typography.bodySmall,
                                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                                         )
                                                     }
-                                                    com.saurav.pixelmusic.ui.liquidglass.LiquidGlassSwitch(
-                                                        checked = saveCredentialsOnLogin,
-                                                        onCheckedChange = { saveCredentialsOnLogin = it },
-                                                        enabled = !isLoggingIn
-                                                    )
                                                 }
-                                                Text(
-                                                    text = "Privacy: If enabled, your username and password are stored locally on this device using AES-256 encryption, only sent directly to Last.fm to refresh your session, and deleted immediately if you turn this off or log out.",
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                )
                                                 if (!loginError.isNullOrBlank()) {
-                                                    Text(
-                                                        text = loginError!!,
-                                                        style = MaterialTheme.typography.bodySmall,
-                                                        color = MaterialTheme.colorScheme.error
-                                                    )
+                                                    ExpressiveSheetStatusBanner(message = loginError!!, isError = true)
                                                 }
                                             }
                                         },
                                         confirmButton = {
-                                            TextButton(
+                                            Button(
                                                 enabled = !isLoggingIn && loginUsernameInput.isNotBlank() && loginPasswordInput.isNotBlank(),
+                                                shape = CircleShape,
+                                                modifier = Modifier.height(46.dp),
                                                 onClick = {
                                                     isLoggingIn = true
                                                     loginError = null
@@ -2877,23 +2939,34 @@ fun SettingsCategoryScreen(
                                             ) {
                                                 if (isLoggingIn) {
                                                     CircularProgressIndicator(
-                                                        modifier = Modifier.size(16.dp),
-                                                        strokeWidth = 2.dp
+                                                        modifier = Modifier.size(18.dp),
+                                                        strokeWidth = 2.dp,
+                                                        color = MaterialTheme.colorScheme.onPrimary
                                                     )
                                                 } else {
-                                                    Text(stringResource(R.string.lastfm_action_login))
+                                                    Text(
+                                                        text = stringResource(R.string.lastfm_action_login),
+                                                        fontFamily = GoogleSansRounded,
+                                                        fontWeight = FontWeight.Bold
+                                                    )
                                                 }
                                             }
                                         },
                                         dismissButton = {
-                                            TextButton(
+                                            FilledTonalButton(
                                                 enabled = !isLoggingIn,
+                                                shape = CircleShape,
+                                                modifier = Modifier.height(46.dp),
                                                 onClick = {
                                                     showLastFmLoginDialog = false
                                                     loginError = null
                                                 }
                                             ) {
-                                                Text(stringResource(android.R.string.cancel))
+                                                Text(
+                                                    text = stringResource(android.R.string.cancel),
+                                                    fontFamily = GoogleSansRounded,
+                                                    fontWeight = FontWeight.SemiBold
+                                                )
                                             }
                                         }
                                     )
@@ -3124,32 +3197,46 @@ fun SettingsCategoryScreen(
                                                 libreLoginError = null
                                             }
                                         },
-                                        title = { Text(stringResource(R.string.librefm_login_dialog_title)) },
                                         text = {
                                             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                                Text(
-                                                    text = stringResource(R.string.librefm_login_dialog_desc),
-                                                    style = MaterialTheme.typography.bodyMedium,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                ExpressiveSheetHeader(
+                                                    title = stringResource(R.string.librefm_login_dialog_title),
+                                                    subtitle = stringResource(R.string.librefm_login_dialog_desc),
+                                                    icon = {
+                                                        Icon(
+                                                            painter = painterResource(R.drawable.rounded_music_note_24),
+                                                            contentDescription = null,
+                                                            modifier = Modifier.size(22.dp)
+                                                        )
+                                                    },
+                                                    iconContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                                    iconContentColor = MaterialTheme.colorScheme.onSecondaryContainer
                                                 )
-                                                OutlinedTextField(
+                                                ExpressiveTextField(
                                                     value = libreUsernameInput,
                                                     onValueChange = {
                                                         libreUsernameInput = it
                                                         libreLoginError = null
                                                     },
-                                                    label = { Text(stringResource(R.string.lastfm_username)) },
+                                                    label = stringResource(R.string.lastfm_username),
+                                                    placeholder = "Libre.fm username",
+                                                    leadingIcon = {
+                                                        Icon(Icons.Outlined.Person, contentDescription = null, modifier = Modifier.size(20.dp))
+                                                    },
                                                     singleLine = true,
-                                                    enabled = !isLibreLoggingIn,
-                                                    modifier = Modifier.fillMaxWidth()
+                                                    enabled = !isLibreLoggingIn
                                                 )
-                                                OutlinedTextField(
+                                                ExpressiveTextField(
                                                     value = librePasswordInput,
                                                     onValueChange = {
                                                         librePasswordInput = it
                                                         libreLoginError = null
                                                     },
-                                                    label = { Text(stringResource(R.string.lastfm_password)) },
+                                                    label = stringResource(R.string.lastfm_password),
+                                                    placeholder = "••••••••",
+                                                    leadingIcon = {
+                                                        Icon(Icons.Rounded.Lock, contentDescription = null, modifier = Modifier.size(20.dp))
+                                                    },
                                                     singleLine = true,
                                                     enabled = !isLibreLoggingIn,
                                                     visualTransformation = if (librePasswordVisible) {
@@ -3173,21 +3260,18 @@ fun SettingsCategoryScreen(
                                                                 contentDescription = null
                                                             )
                                                         }
-                                                    },
-                                                    modifier = Modifier.fillMaxWidth()
+                                                    }
                                                 )
                                                 if (!libreLoginError.isNullOrBlank()) {
-                                                    Text(
-                                                        text = libreLoginError!!,
-                                                        style = MaterialTheme.typography.bodySmall,
-                                                        color = MaterialTheme.colorScheme.error
-                                                    )
+                                                    ExpressiveSheetStatusBanner(message = libreLoginError!!, isError = true)
                                                 }
                                             }
                                         },
                                         confirmButton = {
-                                            TextButton(
+                                            Button(
                                                 enabled = !isLibreLoggingIn && libreUsernameInput.isNotBlank() && librePasswordInput.isNotBlank(),
+                                                shape = CircleShape,
+                                                modifier = Modifier.height(46.dp),
                                                 onClick = {
                                                     isLibreLoggingIn = true
                                                     libreLoginError = null
@@ -3219,23 +3303,34 @@ fun SettingsCategoryScreen(
                                             ) {
                                                 if (isLibreLoggingIn) {
                                                     CircularProgressIndicator(
-                                                        modifier = Modifier.size(16.dp),
-                                                        strokeWidth = 2.dp
+                                                        modifier = Modifier.size(18.dp),
+                                                        strokeWidth = 2.dp,
+                                                        color = MaterialTheme.colorScheme.onPrimary
                                                     )
                                                 } else {
-                                                    Text(stringResource(R.string.lastfm_action_login))
+                                                    Text(
+                                                        text = stringResource(R.string.lastfm_action_login),
+                                                        fontFamily = GoogleSansRounded,
+                                                        fontWeight = FontWeight.Bold
+                                                    )
                                                 }
                                             }
                                         },
                                         dismissButton = {
-                                            TextButton(
+                                            FilledTonalButton(
                                                 enabled = !isLibreLoggingIn,
+                                                shape = CircleShape,
+                                                modifier = Modifier.height(46.dp),
                                                 onClick = {
                                                     showLibreFmLoginDialog = false
                                                     libreLoginError = null
                                                 }
                                             ) {
-                                                Text(stringResource(android.R.string.cancel))
+                                                Text(
+                                                    text = stringResource(android.R.string.cancel),
+                                                    fontFamily = GoogleSansRounded,
+                                                    fontWeight = FontWeight.SemiBold
+                                                )
                                             }
                                         }
                                     )
@@ -3370,21 +3465,32 @@ fun SettingsCategoryScreen(
                                                 lbLoginError = null
                                             }
                                         },
-                                        title = { Text(stringResource(R.string.listenbrainz_login_dialog_title)) },
                                         text = {
                                             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                                Text(
-                                                    text = "Paste your ListenBrainz User Token from listenbrainz.org/settings/ to submit listens, playing now, and likes.",
-                                                    style = MaterialTheme.typography.bodyMedium,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                ExpressiveSheetHeader(
+                                                    title = stringResource(R.string.listenbrainz_login_dialog_title),
+                                                    subtitle = "Paste your User Token from listenbrainz.org/settings/ to submit listens and likes.",
+                                                    icon = {
+                                                        Icon(
+                                                            imageVector = Icons.Rounded.Key,
+                                                            contentDescription = null,
+                                                            modifier = Modifier.size(22.dp)
+                                                        )
+                                                    },
+                                                    iconContainerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                                                    iconContentColor = MaterialTheme.colorScheme.onTertiaryContainer
                                                 )
-                                                OutlinedTextField(
+                                                ExpressiveTextField(
                                                     value = lbTokenInput,
                                                     onValueChange = {
                                                         lbTokenInput = it
                                                         lbLoginError = null
                                                     },
-                                                    label = { Text(stringResource(R.string.listenbrainz_token_label)) },
+                                                    label = stringResource(R.string.listenbrainz_token_label),
+                                                    placeholder = "Paste user token",
+                                                    leadingIcon = {
+                                                        Icon(Icons.Rounded.Key, contentDescription = null, modifier = Modifier.size(20.dp))
+                                                    },
                                                     singleLine = true,
                                                     enabled = !isLbValidating,
                                                     visualTransformation = if (lbTokenVisible) {
@@ -3408,23 +3514,26 @@ fun SettingsCategoryScreen(
                                                                 contentDescription = null
                                                             )
                                                         }
-                                                    },
-                                                    modifier = Modifier.fillMaxWidth()
+                                                    }
                                                 )
-                                                OutlinedTextField(
+                                                ExpressiveTextField(
                                                     value = lbServerUrlInput,
                                                     onValueChange = {
                                                         lbServerUrlInput = it
                                                         lbLoginError = null
                                                     },
-                                                    label = { Text(stringResource(R.string.listenbrainz_server_url_label)) },
-                                                    placeholder = { Text("https://api.listenbrainz.org") },
+                                                    label = stringResource(R.string.listenbrainz_server_url_label),
+                                                    placeholder = "https://api.listenbrainz.org",
+                                                    leadingIcon = {
+                                                        Icon(Icons.Rounded.Public, contentDescription = null, modifier = Modifier.size(20.dp))
+                                                    },
                                                     singleLine = true,
-                                                    enabled = !isLbValidating,
-                                                    modifier = Modifier.fillMaxWidth()
+                                                    enabled = !isLbValidating
                                                 )
-                                                TextButton(
+                                                FilledTonalButton(
                                                     enabled = !isLbValidating,
+                                                    shape = CircleShape,
+                                                    modifier = Modifier.fillMaxWidth(),
                                                     onClick = {
                                                         runCatching {
                                                             context.startActivity(
@@ -3436,20 +3545,22 @@ fun SettingsCategoryScreen(
                                                         }
                                                     }
                                                 ) {
-                                                    Text("Get User Token on listenbrainz.org")
+                                                    Text(
+                                                        text = "Get User Token on listenbrainz.org",
+                                                        fontFamily = GoogleSansRounded,
+                                                        fontWeight = FontWeight.SemiBold
+                                                    )
                                                 }
                                                 if (!lbLoginError.isNullOrBlank()) {
-                                                    Text(
-                                                        text = lbLoginError!!,
-                                                        style = MaterialTheme.typography.bodySmall,
-                                                        color = MaterialTheme.colorScheme.error
-                                                    )
+                                                    ExpressiveSheetStatusBanner(message = lbLoginError!!, isError = true)
                                                 }
                                             }
                                         },
                                         confirmButton = {
-                                            TextButton(
+                                            Button(
                                                 enabled = !isLbValidating && lbTokenInput.isNotBlank(),
+                                                shape = CircleShape,
+                                                modifier = Modifier.height(46.dp),
                                                 onClick = {
                                                     isLbValidating = true
                                                     lbLoginError = null
@@ -3482,23 +3593,34 @@ fun SettingsCategoryScreen(
                                             ) {
                                                 if (isLbValidating) {
                                                     CircularProgressIndicator(
-                                                        modifier = Modifier.size(16.dp),
-                                                        strokeWidth = 2.dp
+                                                        modifier = Modifier.size(18.dp),
+                                                        strokeWidth = 2.dp,
+                                                        color = MaterialTheme.colorScheme.onPrimary
                                                     )
                                                 } else {
-                                                    Text(stringResource(R.string.lastfm_action_login))
+                                                    Text(
+                                                        text = stringResource(R.string.lastfm_action_login),
+                                                        fontFamily = GoogleSansRounded,
+                                                        fontWeight = FontWeight.Bold
+                                                    )
                                                 }
                                             }
                                         },
                                         dismissButton = {
-                                            TextButton(
+                                            FilledTonalButton(
                                                 enabled = !isLbValidating,
+                                                shape = CircleShape,
+                                                modifier = Modifier.height(46.dp),
                                                 onClick = {
                                                     showLbLoginDialog = false
                                                     lbLoginError = null
                                                 }
                                             ) {
-                                                Text(stringResource(android.R.string.cancel))
+                                                Text(
+                                                    text = stringResource(android.R.string.cancel),
+                                                    fontFamily = GoogleSansRounded,
+                                                    fontWeight = FontWeight.SemiBold
+                                                )
                                             }
                                         }
                                     )
@@ -5306,26 +5428,22 @@ private fun PaletteRegenerateSongSheetContent(
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Text(
-            text = stringResource(R.string.palette_force_regenerate_title),
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onSurface
+        ExpressiveSheetHeader(
+            title = stringResource(R.string.palette_force_regenerate_title),
+            subtitle = stringResource(R.string.palette_force_regenerate_subtitle),
+            icon = {
+                Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(22.dp))
+            }
         )
-        Text(
-            text = stringResource(R.string.palette_force_regenerate_subtitle),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        OutlinedTextField(
+        ExpressiveTextField(
             value = searchQuery,
             onValueChange = onSearchQueryChange,
-            modifier = Modifier.fillMaxWidth(),
             singleLine = true,
             enabled = !isRunning,
-            placeholder = { Text(stringResource(R.string.search_songs_by_title_artist_album)) },
-            leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-            trailingIcon = {
-                if (searchQuery.isNotBlank()) {
+            placeholder = stringResource(R.string.search_songs_by_title_artist_album),
+            leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(20.dp)) },
+            trailingIcon = if (searchQuery.isNotBlank()) {
+                {
                     IconButton(
                         onClick = onClearSearch,
                         enabled = !isRunning
@@ -5333,12 +5451,7 @@ private fun PaletteRegenerateSongSheetContent(
                         Icon(painterResource(R.drawable.rounded_clear_all_24), contentDescription = stringResource(R.string.cd_clear_search))
                     }
                 }
-            },
-            colors = TextFieldDefaults.colors(
-                focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
-                disabledContainerColor = MaterialTheme.colorScheme.surfaceContainer
-            )
+            } else null
         )
         if (isRunning) {
             Row(

@@ -2464,11 +2464,10 @@ fun AiApiKeyItem(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Spacer(modifier = Modifier.height(8.dp))
-            OutlinedTextField(
+            com.saurav.pixelmusic.presentation.components.ExpressiveTextField(
                 value = localApiKey,
                 onValueChange = { localApiKey = it },
-                modifier = Modifier.fillMaxWidth(),
-                placeholder = { Text(stringResource(R.string.presentation_batch_f_enter_api_key)) },
+                placeholder = stringResource(R.string.presentation_batch_f_enter_api_key),
                 singleLine = true,
                 visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation()
             )
@@ -2589,11 +2588,12 @@ fun AiSystemPromptItem(
                 }
             }
             Spacer(modifier = Modifier.height(8.dp))
-            OutlinedTextField(
+            com.saurav.pixelmusic.presentation.components.ExpressiveTextField(
                 value = localPrompt,
                 onValueChange = { localPrompt = it },
-                modifier = Modifier.fillMaxWidth().heightIn(min = 100.dp, max = 200.dp),
-                placeholder = { Text(stringResource(R.string.presentation_batch_f_enter_system_prompt_placeholder)) },
+                modifier = Modifier.heightIn(min = 100.dp, max = 200.dp),
+                placeholder = stringResource(R.string.presentation_batch_f_enter_system_prompt_placeholder),
+                singleLine = false,
                 minLines = 3,
                 maxLines = 6
             )
