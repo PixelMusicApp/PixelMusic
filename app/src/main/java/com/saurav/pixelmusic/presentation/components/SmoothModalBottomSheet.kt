@@ -43,7 +43,9 @@ import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -379,7 +381,10 @@ private fun SheetWindowOrOverlay(
         ) {
             val dialogView = LocalView.current
             DisposableEffect(dialogView) {
-                (dialogView.parent as? DialogWindowProvider)?.window?.setDimAmount(0f)
+                (dialogView.parent as? DialogWindowProvider)?.window?.let { win ->
+                    win.setDimAmount(0f)
+                    win.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING)
+                }
                 onDispose { }
             }
 
@@ -1278,6 +1283,7 @@ fun SmoothAlertBottomSheet(
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f, fill = false)
+                        .verticalScroll(rememberScrollState())
                 ) {
                     CompositionLocalProvider(LocalContentColor provides textContentColor) {
                         ProvideTextStyle(value = MaterialTheme.typography.bodyMedium) {

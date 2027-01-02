@@ -74,28 +74,13 @@ fun ExpressiveTextField(
     )
     val containerColor by animateColorAsState(
         targetValue = when {
-            !enabled -> colorScheme.surfaceContainerHighest.copy(alpha = 0.42f)
-            isError -> lerp(colorScheme.surfaceContainerHighest, colorScheme.errorContainer, 0.24f)
-            isFocused -> lerp(colorScheme.surfaceContainerHighest, colorScheme.primaryContainer, 0.18f)
-            else -> colorScheme.surfaceContainerHighest.copy(alpha = 0.72f)
+            !enabled -> colorScheme.surfaceContainerHigh
+            isError -> lerp(colorScheme.surfaceContainerHighest, colorScheme.errorContainer, 0.35f)
+            isFocused -> lerp(colorScheme.surfaceContainerHighest, colorScheme.primaryContainer, 0.32f)
+            else -> colorScheme.surfaceContainerHighest
         },
         animationSpec = tween(durationMillis = 220),
         label = "expressive_tf_bg"
-    )
-    val borderColor by animateColorAsState(
-        targetValue = when {
-            !enabled -> colorScheme.outlineVariant.copy(alpha = 0.18f)
-            isError -> colorScheme.error.copy(alpha = 0.85f)
-            isFocused -> colorScheme.primary.copy(alpha = 0.78f)
-            else -> colorScheme.outlineVariant.copy(alpha = 0.28f)
-        },
-        animationSpec = tween(durationMillis = 220),
-        label = "expressive_tf_border"
-    )
-    val borderWidth by animateDpAsState(
-        targetValue = if (isFocused || isError) 1.5.dp else 1.dp,
-        animationSpec = tween(durationMillis = 200),
-        label = "expressive_tf_border_w"
     )
     val labelColor by animateColorAsState(
         targetValue = when {
@@ -123,7 +108,7 @@ fun ExpressiveTextField(
     Surface(
         shape = shape,
         color = containerColor,
-        border = BorderStroke(borderWidth, borderColor),
+        border = if (isError) BorderStroke(1.dp, colorScheme.error.copy(alpha = 0.55f)) else null,
         tonalElevation = 0.dp,
         modifier = modifier.fillMaxWidth()
     ) {

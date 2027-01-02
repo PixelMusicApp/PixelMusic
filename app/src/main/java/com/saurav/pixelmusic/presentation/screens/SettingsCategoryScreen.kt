@@ -2755,6 +2755,7 @@ fun SettingsCategoryScreen(
                                 }
 
                                 if (showLastFmLoginDialog) {
+                                    val isImeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
                                     SmoothAlertBottomSheet(
                                         onDismissRequest = {
                                             if (!isLoggingIn) {
@@ -2766,12 +2767,12 @@ fun SettingsCategoryScreen(
                                             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                                 ExpressiveSheetHeader(
                                                     title = stringResource(R.string.lastfm_login_dialog_title),
-                                                    subtitle = "Sign in with your Last.fm username (or email) and password.",
+                                                    subtitle = if (isImeVisible) null else "Sign in with your Last.fm username (or email) and password.",
                                                     icon = {
                                                         Icon(
-                                                            painter = painterResource(R.drawable.rounded_music_note_24),
+                                                            painter = painterResource(R.drawable.ic_lastfm),
                                                             contentDescription = null,
-                                                            modifier = Modifier.size(22.dp)
+                                                            modifier = Modifier.size(24.dp)
                                                         )
                                                     }
                                                 )
@@ -2829,65 +2830,73 @@ fun SettingsCategoryScreen(
                                                         }
                                                     }
                                                 )
-                                                Surface(
-                                                    shape = AbsoluteSmoothCornerShape(18.dp, 60),
-                                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                                    modifier = Modifier
-                                                        .fillMaxWidth()
-                                                        .clip(AbsoluteSmoothCornerShape(18.dp, 60))
-                                                        .clickable(enabled = !isLoggingIn) {
-                                                            saveCredentialsOnLogin = !saveCredentialsOnLogin
-                                                        }
+                                                AnimatedVisibility(
+                                                    visible = !isImeVisible,
+                                                    enter = fadeIn(tween(180)) + expandVertically(tween(220)),
+                                                    exit = fadeOut(tween(120)) + shrinkVertically(tween(180))
                                                 ) {
-                                                    Row(
-                                                        modifier = Modifier
-                                                            .fillMaxWidth()
-                                                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                                                        verticalAlignment = Alignment.CenterVertically,
-                                                        horizontalArrangement = Arrangement.SpaceBetween
-                                                    ) {
-                                                        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                                                            Text(
-                                                                text = "Auto re-login",
-                                                                fontFamily = GoogleSansRounded,
-                                                                style = MaterialTheme.typography.titleSmall,
-                                                                fontWeight = FontWeight.SemiBold,
-                                                                color = MaterialTheme.colorScheme.onSurface
-                                                            )
-                                                            Text(
-                                                                text = "Automatically sign back in if your session expires",
-                                                                style = MaterialTheme.typography.bodySmall,
-                                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                            )
+                                                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                                        Surface(
+                                                            shape = AbsoluteSmoothCornerShape(18.dp, 60),
+                                                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                                            modifier = Modifier
+                                                                .fillMaxWidth()
+                                                                .clip(AbsoluteSmoothCornerShape(18.dp, 60))
+                                                                .clickable(enabled = !isLoggingIn) {
+                                                                    saveCredentialsOnLogin = !saveCredentialsOnLogin
+                                                                }
+                                                        ) {
+                                                            Row(
+                                                                modifier = Modifier
+                                                                    .fillMaxWidth()
+                                                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                                                                verticalAlignment = Alignment.CenterVertically,
+                                                                horizontalArrangement = Arrangement.SpaceBetween
+                                                            ) {
+                                                                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                                                                    Text(
+                                                                        text = "Auto re-login",
+                                                                        fontFamily = GoogleSansRounded,
+                                                                        style = MaterialTheme.typography.titleSmall,
+                                                                        fontWeight = FontWeight.SemiBold,
+                                                                        color = MaterialTheme.colorScheme.onSurface
+                                                                    )
+                                                                    Text(
+                                                                        text = "Automatically sign back in if your session expires",
+                                                                        style = MaterialTheme.typography.bodySmall,
+                                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                                    )
+                                                                }
+                                                                com.saurav.pixelmusic.ui.liquidglass.LiquidGlassSwitch(
+                                                                    checked = saveCredentialsOnLogin,
+                                                                    onCheckedChange = { saveCredentialsOnLogin = it },
+                                                                    enabled = !isLoggingIn
+                                                                )
+                                                            }
                                                         }
-                                                        com.saurav.pixelmusic.ui.liquidglass.LiquidGlassSwitch(
-                                                            checked = saveCredentialsOnLogin,
-                                                            onCheckedChange = { saveCredentialsOnLogin = it },
-                                                            enabled = !isLoggingIn
-                                                        )
-                                                    }
-                                                }
-                                                Surface(
-                                                    shape = AbsoluteSmoothCornerShape(14.dp, 60),
-                                                    color = MaterialTheme.colorScheme.surfaceContainer,
-                                                    modifier = Modifier.fillMaxWidth()
-                                                ) {
-                                                    Row(
-                                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                                        verticalAlignment = Alignment.Top
-                                                    ) {
-                                                        Icon(
-                                                            imageVector = Icons.Outlined.Info,
-                                                            contentDescription = null,
-                                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                            modifier = Modifier.size(16.dp).padding(top = 2.dp)
-                                                        )
-                                                        Text(
-                                                            text = "Credentials are stored locally with AES-256 encryption, only sent to Last.fm to refresh your session, and deleted immediately if turned off or logged out.",
-                                                            style = MaterialTheme.typography.bodySmall,
-                                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                        )
+                                                        Surface(
+                                                            shape = AbsoluteSmoothCornerShape(14.dp, 60),
+                                                            color = MaterialTheme.colorScheme.surfaceContainer,
+                                                            modifier = Modifier.fillMaxWidth()
+                                                        ) {
+                                                            Row(
+                                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                                                verticalAlignment = Alignment.Top
+                                                            ) {
+                                                                Icon(
+                                                                    imageVector = Icons.Outlined.Info,
+                                                                    contentDescription = null,
+                                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                                    modifier = Modifier.size(16.dp).padding(top = 2.dp)
+                                                                )
+                                                                Text(
+                                                                    text = "Credentials are stored locally with AES-256 encryption, only sent to Last.fm to refresh your session, and deleted immediately if turned off or logged out.",
+                                                                    style = MaterialTheme.typography.bodySmall,
+                                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                                )
+                                                            }
+                                                        }
                                                     }
                                                 }
                                                 if (!loginError.isNullOrBlank()) {
@@ -3198,14 +3207,15 @@ fun SettingsCategoryScreen(
                                         },
                                         text = {
                                             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                                val isLibreImeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
                                                 ExpressiveSheetHeader(
                                                     title = stringResource(R.string.librefm_login_dialog_title),
-                                                    subtitle = stringResource(R.string.librefm_login_dialog_desc),
+                                                    subtitle = if (isLibreImeVisible) null else stringResource(R.string.librefm_login_dialog_desc),
                                                     icon = {
                                                         Icon(
-                                                            painter = painterResource(R.drawable.rounded_music_note_24),
+                                                            painter = painterResource(R.drawable.ic_librefm),
                                                             contentDescription = null,
-                                                            modifier = Modifier.size(22.dp)
+                                                            modifier = Modifier.size(24.dp)
                                                         )
                                                     },
                                                     iconContainerColor = MaterialTheme.colorScheme.secondaryContainer,
@@ -3466,14 +3476,15 @@ fun SettingsCategoryScreen(
                                         },
                                         text = {
                                             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                                val isLbImeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
                                                 ExpressiveSheetHeader(
                                                     title = stringResource(R.string.listenbrainz_login_dialog_title),
-                                                    subtitle = "Paste your User Token from listenbrainz.org/settings/ to submit listens and likes.",
+                                                    subtitle = if (isLbImeVisible) null else "Paste your User Token from listenbrainz.org/settings/ to submit listens and likes.",
                                                     icon = {
                                                         Icon(
-                                                            imageVector = Icons.Rounded.Lock,
+                                                            painter = painterResource(R.drawable.ic_listenbrainz),
                                                             contentDescription = null,
-                                                            modifier = Modifier.size(22.dp)
+                                                            modifier = Modifier.size(24.dp)
                                                         )
                                                     },
                                                     iconContainerColor = MaterialTheme.colorScheme.tertiaryContainer,
@@ -3529,26 +3540,32 @@ fun SettingsCategoryScreen(
                                                     singleLine = true,
                                                     enabled = !isLbValidating
                                                 )
-                                                FilledTonalButton(
-                                                    enabled = !isLbValidating,
-                                                    shape = CircleShape,
-                                                    modifier = Modifier.fillMaxWidth(),
-                                                    onClick = {
-                                                        runCatching {
-                                                            context.startActivity(
-                                                                android.content.Intent(
-                                                                    android.content.Intent.ACTION_VIEW,
-                                                                    android.net.Uri.parse("https://listenbrainz.org/settings/")
-                                                                )
-                                                            )
-                                                        }
-                                                    }
+                                                AnimatedVisibility(
+                                                    visible = !isLbImeVisible,
+                                                    enter = fadeIn(tween(180)) + expandVertically(tween(220)),
+                                                    exit = fadeOut(tween(120)) + shrinkVertically(tween(180))
                                                 ) {
-                                                    Text(
-                                                        text = "Get User Token on listenbrainz.org",
-                                                        fontFamily = GoogleSansRounded,
-                                                        fontWeight = FontWeight.SemiBold
-                                                    )
+                                                    FilledTonalButton(
+                                                        enabled = !isLbValidating,
+                                                        shape = CircleShape,
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                        onClick = {
+                                                            runCatching {
+                                                                context.startActivity(
+                                                                    android.content.Intent(
+                                                                        android.content.Intent.ACTION_VIEW,
+                                                                        android.net.Uri.parse("https://listenbrainz.org/settings/")
+                                                                    )
+                                                                )
+                                                            }
+                                                        }
+                                                    ) {
+                                                        Text(
+                                                            text = "Get User Token on listenbrainz.org",
+                                                            fontFamily = GoogleSansRounded,
+                                                            fontWeight = FontWeight.SemiBold
+                                                        )
+                                                    }
                                                 }
                                                 if (!lbLoginError.isNullOrBlank()) {
                                                     ExpressiveSheetStatusBanner(message = lbLoginError!!, isError = true)
