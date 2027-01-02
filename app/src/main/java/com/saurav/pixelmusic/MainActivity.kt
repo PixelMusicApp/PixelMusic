@@ -1365,6 +1365,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             ) {
+                Box(modifier = Modifier.fillMaxSize()) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -2155,7 +2156,9 @@ class MainActivity : ComponentActivity() {
                     activityViewModel = activityViewModel
                 )
 
-                // 4b. Single-window Modal Bottom Sheet Overlay Host (eliminates per-sheet Dialog stalls)
+                }
+
+                // 4b. Single-window Modal Bottom Sheet Overlay Host (outside receding backdrop Box so sheets render edge-to-edge)
                 com.saurav.pixelmusic.presentation.components.BottomSheetOverlayHost(
                     hostState = bottomSheetOverlayHostState
                 )
