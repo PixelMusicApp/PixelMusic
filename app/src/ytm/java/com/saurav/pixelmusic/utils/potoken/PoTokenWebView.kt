@@ -167,9 +167,13 @@ class PoTokenWebView private constructor(
     @JavascriptInterface
     fun onRunBotguardResult(botguardResponse: String) {
         Timber.tag(TAG).d("botguardResponse received")
+        val generateItBody = org.json.JSONArray()
+            .put(REQUEST_KEY)
+            .put(botguardResponse)
+            .toString()
         makeBotguardServiceRequest(
             "https://www.youtube.com/api/jnn/v1/GenerateIT",
-            "[ \"$REQUEST_KEY\", \"$botguardResponse\" ]",
+            generateItBody,
         ) { responseBody ->
             Timber.tag(TAG).d("GenerateIT response received")
             try {
@@ -233,9 +237,10 @@ class PoTokenWebView private constructor(
                 cont.invokeOnCancellation {
                     popPoTokenContinuation(requestKey)
                 }
+                val quotedRequestKey = org.json.JSONObject.quote(requestKey)
                 webView.evaluateJavascript(
                     """(function() {
-                        var requestKey = "$requestKey"
+                        var requestKey = $quotedRequestKey
                         try {
                             var u8Identifier = ${stringToU8(identifier)}
                             obtainPoToken(u8Identifier).then(function(poTokenU8) {
@@ -289,9 +294,11 @@ class PoTokenWebView private constructor(
     }
 
     private fun popAllPoTokenContinuations(): Map<String, Continuation<String>> {
-        val result = poTokenContinuations.toMap()
-        poTokenContinuations.clear()
-        return result
+        return synchronized(poTokenContinuations) {
+            val result = poTokenContinuations.toMap()
+            poTokenContinuations.clear()
+            result
+        }
     }
     //endregion
 
@@ -337,6 +344,10 @@ class PoTokenWebView private constructor(
         closed = true
 
         scope.cancel()
+        val closeException = PoTokenException("PoTokenWebView closed")
+        popAllPoTokenContinuations().forEach { (_, cont) ->
+            runCatching { cont.resumeWithException(closeException) }
+        }
 
         if (Looper.myLooper() == Looper.getMainLooper()) {
             destroyWebView()

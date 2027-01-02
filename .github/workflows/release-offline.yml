@@ -40,13 +40,18 @@ jobs:
           echo "org.gradle.java.installations.auto-download=false" >> gradle.properties
 
       - name: Bump & Read Offline Version Info
+        env:
+          INPUT_VER: ${{ github.event.inputs.version_name }}
         run: |
           VERSION_CODE=$(grep "^APP_VERSION_CODE=" gradle.properties | cut -d'=' -f2 | tr -d '\r' | tr -d ' ')
           VERSION_CODE=${VERSION_CODE:-33}
           CURRENT_VERSION=$(grep "^APP_VERSION_NAME_OFFLINE=" gradle.properties | cut -d'=' -f2 | tr -d '\r' | tr -d ' ')
-          INPUT_VER="${{ github.event.inputs.version_name }}"
 
           if [ -n "$INPUT_VER" ]; then
+            if ! printf '%s' "$INPUT_VER" | grep -Eq '^[0-9A-Za-z._-]+$'; then
+              echo "::error::Invalid version_name format: $INPUT_VER"
+              exit 1
+            fi
             VERSION_NAME="$INPUT_VER"
           else
             MAJOR=$(echo "$CURRENT_VERSION" | cut -d'.' -f1)

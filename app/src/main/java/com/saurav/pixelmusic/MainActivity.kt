@@ -843,22 +843,28 @@ class MainActivity : ComponentActivity() {
     private fun handleInstallIntent(intent: Intent?) {
         if (intent?.action == "INSTALL_UPDATE") {
             val fileName = intent.getStringExtra("apk_file_name")
+            intent.action = null
             if (!fileName.isNullOrBlank() && !fileName.contains("/") && !fileName.contains("\\") && !fileName.contains("..")) {
-                val downloadDir = getExternalFilesDir(android.os.Environment.DIRECTORY_DOWNLOADS)
+                val downloadDir = getExternalFilesDir(android.os.Environment.DIRECTORY_DOWNLOADS) ?: return
+                val canonicalDir = runCatching { downloadDir.canonicalPath }.getOrNull() ?: return
                 val apkFile = java.io.File(downloadDir, fileName)
-                
-                if (apkFile.exists() && apkFile.canonicalPath.startsWith(downloadDir?.canonicalPath ?: "")) {
-                    val apkUri = androidx.core.content.FileProvider.getUriForFile(
-                        this,
-                        "${packageName}.provider", // Make sure this matches the FileProvider authority in your AndroidManifest.xml
-                        apkFile
-                    )
-                    
-                    val installIntent = Intent(Intent.ACTION_VIEW).apply {
-                        setDataAndType(apkUri, "application/vnd.android.package-archive")
-                        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION
+                val canonicalApk = runCatching { apkFile.canonicalPath }.getOrNull() ?: return
+
+                if (apkFile.exists() && canonicalApk.startsWith(canonicalDir + java.io.File.separator)) {
+                    runCatching {
+                        val apkUri = androidx.core.content.FileProvider.getUriForFile(
+                            this,
+                            "${packageName}.provider",
+                            apkFile
+                        )
+                        val installIntent = Intent(Intent.ACTION_VIEW).apply {
+                            setDataAndType(apkUri, "application/vnd.android.package-archive")
+                            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION
+                        }
+                        startActivity(installIntent)
+                    }.onFailure { error ->
+                        timber.log.Timber.w(error, "Failed to launch APK install intent")
                     }
-                    startActivity(installIntent)
                 }
             }
         }

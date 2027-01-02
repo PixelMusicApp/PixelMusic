@@ -64,6 +64,26 @@ fun AuthScreen(
                 }
 
                 webViewClient = object : WebViewClient() {
+                    private fun isAllowedAuthUrl(rawUrl: String?): Boolean {
+                        val uri = rawUrl?.let { runCatching { android.net.Uri.parse(it) }.getOrNull() } ?: return false
+                        if (!uri.scheme.equals("https", ignoreCase = true)) return false
+                        val host = uri.host?.lowercase() ?: return false
+                        return host == "google.com" || host.endsWith(".google.com") ||
+                            host == "youtube.com" || host.endsWith(".youtube.com") ||
+                            host == "youtu.be" ||
+                            host == "gstatic.com" || host.endsWith(".gstatic.com") ||
+                            host == "googleapis.com" || host.endsWith(".googleapis.com") ||
+                            host == "googleusercontent.com" || host.endsWith(".googleusercontent.com")
+                    }
+
+                    override fun shouldOverrideUrlLoading(
+                        view: WebView?,
+                        request: android.webkit.WebResourceRequest?
+                    ): Boolean {
+                        val target = request?.url?.toString()
+                        return !isAllowedAuthUrl(target)
+                    }
+
                     override fun onPageFinished(view: WebView?, url: String?) {
                         super.onPageFinished(view, url)
                         view?.evaluateJavascript(
@@ -111,6 +131,7 @@ fun AuthScreen(
             }
         },
         onRelease = { view ->
+            view.removeJavascriptInterface("Android")
             view.stopLoading()
             view.destroy()
         }

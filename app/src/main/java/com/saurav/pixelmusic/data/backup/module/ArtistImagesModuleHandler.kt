@@ -80,8 +80,14 @@ class ArtistImagesModuleHandler @Inject constructor(
 
     private fun readFileAsBase64(path: String): String? {
         return try {
-            val file = File(path)
-            if (!file.exists() || file.length() == 0L) return null
+            val canonicalFilesDir = context.filesDir.canonicalPath + File.separator
+            val file = File(path).canonicalFile
+            if (!file.path.startsWith(canonicalFilesDir)) {
+                Log.w(TAG, "Blocked artist image read outside filesDir: $path")
+                return null
+            }
+            val length = file.length()
+            if (!file.exists() || !file.isFile || length <= 0L || length > 10L * 1024L * 1024L) return null
             val bytes = file.readBytes()
             Base64.encodeToString(bytes, Base64.NO_WRAP)
         } catch (e: Exception) {

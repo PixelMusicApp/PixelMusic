@@ -36,11 +36,14 @@ class GitHubAnnouncementPropertiesService @Inject constructor() {
      * - play_store_link_pending_message
      */
     suspend fun fetchPlayStoreAnnouncement(
-        owner: String = "Saurav",
+        owner: String = "Saurav-02",
         repo: String = "PixelMusic",
-        branch: String = "master",
+        branch: String = "main",
         configPath: String = "remote-config/app-announcements.properties",
     ): Result<PlayStoreAnnouncementRemoteConfig> {
+        if (com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION) {
+            return Result.success(PlayStoreAnnouncementRemoteConfig())
+        }
         return withContext(Dispatchers.IO) {
             var connection: HttpURLConnection? = null
             try {
