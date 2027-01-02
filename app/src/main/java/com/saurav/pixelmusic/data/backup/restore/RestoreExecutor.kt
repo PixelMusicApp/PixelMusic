@@ -47,6 +47,7 @@ class RestoreExecutor @Inject constructor(
                 }
             }
         } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
             Log.e(TAG, "Snapshot phase failed", e)
             return@withContext RestoreResult.TotalFailure("Failed to capture current state: ${e.message}")
         }
@@ -105,19 +106,23 @@ class RestoreExecutor @Inject constructor(
         } catch (e: Exception) {
             Log.e(TAG, "Restore failed while processing backup module, rolling back", e)
             // Roll back in reverse restore order, including the module that failed mid-restore.
+            // Use NonCancellable so coroutine cancellation cannot abort rollback mid-way.
             var rollbackSuccess = true
             val rollbackOrder = (restoredModules + listOfNotNull(currentSection)).distinct().asReversed()
-            rollbackOrder.forEach { section ->
-                try {
-                    val snapshot = snapshots[section]
-                    if (snapshot != null) {
-                        handlers[section]?.rollback(snapshot)
+            withContext(kotlinx.coroutines.NonCancellable) {
+                rollbackOrder.forEach { section ->
+                    try {
+                        val snapshot = snapshots[section]
+                        if (snapshot != null) {
+                            handlers[section]?.rollback(snapshot)
+                        }
+                    } catch (rollbackError: Exception) {
+                        Log.e(TAG, "Rollback failed for ${section.key}", rollbackError)
+                        rollbackSuccess = false
                     }
-                } catch (rollbackError: Exception) {
-                    Log.e(TAG, "Rollback failed for ${section.key}", rollbackError)
-                    rollbackSuccess = false
                 }
             }
+            if (e is kotlinx.coroutines.CancellationException) throw e
 
             val failedReason = e.message ?: "Unknown error"
             val failedSection = currentSection

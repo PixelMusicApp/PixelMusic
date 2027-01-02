@@ -6,7 +6,10 @@ import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.net.Uri
 import android.util.Log
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
@@ -46,8 +49,15 @@ object AudioFileProvider {
                 var totalBytesWritten = 0
                 val bufferInfo = MediaCodec.BufferInfo()
                 var isEndOfStream = false
+                var channelCount = if (format.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) {
+                    format.getInteger(MediaFormat.KEY_CHANNEL_COUNT).coerceAtLeast(1)
+                } else {
+                    2
+                }
+                var sampleRate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
 
                 while (!isEndOfStream) {
+                    currentCoroutineContext().ensureActive()
                     val inputBufferIndex = decoder.dequeueInputBuffer(TIMEOUT_US)
                     if (inputBufferIndex >= 0) {
                         val inputBuffer = decoder.getInputBuffer(inputBufferIndex)
@@ -68,20 +78,34 @@ object AudioFileProvider {
                     }
 
                     var outputBufferIndex = decoder.dequeueOutputBuffer(bufferInfo, TIMEOUT_US)
-                    while (outputBufferIndex >= 0) {
+                    while (outputBufferIndex >= 0 || outputBufferIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                        if (outputBufferIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                            val outFmt = decoder.outputFormat
+                            if (outFmt.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) {
+                                channelCount = outFmt.getInteger(MediaFormat.KEY_CHANNEL_COUNT).coerceAtLeast(1)
+                            }
+                            if (outFmt.containsKey(MediaFormat.KEY_SAMPLE_RATE)) {
+                                sampleRate = outFmt.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+                            }
+                            outputBufferIndex = decoder.dequeueOutputBuffer(bufferInfo, TIMEOUT_US)
+                            continue
+                        }
                         val outputBuffer = decoder.getOutputBuffer(outputBufferIndex)
-                        if (outputBuffer == null) {
-                            Log.w("AudioFileProvider", "Decoder output buffer was null, skipping chunk")
+                        if (outputBuffer == null || bufferInfo.size <= 0) {
                             decoder.releaseOutputBuffer(outputBufferIndex, false)
                             outputBufferIndex = decoder.dequeueOutputBuffer(bufferInfo, TIMEOUT_US)
                             continue
                         }
+                        outputBuffer.position(bufferInfo.offset)
+                        outputBuffer.limit(bufferInfo.offset + bufferInfo.size)
                         val chunk = ByteArray(bufferInfo.size)
                         outputBuffer.get(chunk)
 
-                        val monoChunk = stereoToMono(chunk)
-                        fileOutputStream.write(monoChunk)
-                        totalBytesWritten += monoChunk.size
+                        val monoChunk = pcm16ToMono(chunk, channelCount)
+                        if (monoChunk.isNotEmpty()) {
+                            fileOutputStream.write(monoChunk)
+                            totalBytesWritten += monoChunk.size
+                        }
 
                         decoder.releaseOutputBuffer(outputBufferIndex, false)
                         outputBufferIndex = decoder.dequeueOutputBuffer(bufferInfo, TIMEOUT_US)
@@ -90,8 +114,6 @@ object AudioFileProvider {
 
                 fileOutputStream.close()
                 fileOutputStream = null
-
-                val sampleRate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
                 val finalHeader = WavHeader(
                     fileSize = totalBytesWritten + 36,
                     subchunk2Size = totalBytesWritten,
@@ -103,8 +125,9 @@ object AudioFileProvider {
 
                 Log.d("AudioFileProvider", "Mono WAV file created at: ${tempWavFile.absolutePath}")
                 tempWavFile
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
                 tempWavFile?.takeIf { it.exists() }?.delete()
+                if (e is CancellationException) throw e
                 throw e
             } finally {
                 runCatching { fileOutputStream?.close() }
@@ -124,25 +147,30 @@ object AudioFileProvider {
         return -1
     }
 
-    // Mezcla un buffer de audio PCM 16-bit estéreo a mono promediando los canales
-    private fun stereoToMono(stereoPcm: ByteArray): ByteArray {
-        val monoPcm = ByteArray(stereoPcm.size / 2)
-        var monoIndex = 0
-        var stereoIndex = 0
-        while (stereoIndex < stereoPcm.size) {
-            // Leemos las muestras de 16-bit con signo para los canales izquierdo y derecho
-            val left = ((stereoPcm[stereoIndex].toInt() and 0xFF) or (stereoPcm[stereoIndex + 1].toInt() shl 8)).toShort()
-            val right = ((stereoPcm[stereoIndex + 2].toInt() and 0xFF) or (stereoPcm[stereoIndex + 3].toInt() shl 8)).toShort()
-
-            // Promediamos las muestras manteniendo signo
-            val avg = (left.toInt() + right.toInt()) / 2
-
-            // Escribimos la muestra promediada de 16-bit
-            monoPcm[monoIndex] = (avg and 0xFF).toByte()
-            monoPcm[monoIndex + 1] = (avg shr 8 and 0xFF).toByte()
-
-            stereoIndex += 4
-            monoIndex += 2
+    // Downmixes 16-bit little-endian PCM of arbitrary channel count to mono without out-of-bounds reads
+    private fun pcm16ToMono(pcm: ByteArray, channels: Int): ByteArray {
+        val safeChannels = channels.coerceAtLeast(1)
+        if (safeChannels == 1) {
+            val alignedSize = pcm.size and 1.inv()
+            return if (alignedSize == pcm.size) pcm else pcm.copyOf(alignedSize)
+        }
+        val frameBytes = safeChannels * 2
+        val frameCount = pcm.size / frameBytes
+        if (frameCount <= 0) return ByteArray(0)
+        val monoPcm = ByteArray(frameCount * 2)
+        var srcIndex = 0
+        var dstIndex = 0
+        for (frame in 0 until frameCount) {
+            var sum = 0
+            for (ch in 0 until safeChannels) {
+                val sample = ((pcm[srcIndex].toInt() and 0xFF) or (pcm[srcIndex + 1].toInt() shl 8)).toShort()
+                sum += sample.toInt()
+                srcIndex += 2
+            }
+            val avg = (sum / safeChannels).coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
+            monoPcm[dstIndex] = (avg and 0xFF).toByte()
+            monoPcm[dstIndex + 1] = (avg shr 8 and 0xFF).toByte()
+            dstIndex += 2
         }
         return monoPcm
     }

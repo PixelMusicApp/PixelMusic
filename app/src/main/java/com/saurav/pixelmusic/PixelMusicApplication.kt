@@ -106,6 +106,7 @@ override fun onCreate() {
 
     // 1. Init the logger sink FIRST (before anything else may log)
     PixelLogger.init(this)
+    com.saurav.pixelmusic.data.remote.lyrics_providers.spotify.SpotifySecrets.init(this)
     startupScope.launch {
         runCatching { com.saurav.pixelmusic.utils.InAppUpdater.init(this@PixelMusicApplication) }
     }

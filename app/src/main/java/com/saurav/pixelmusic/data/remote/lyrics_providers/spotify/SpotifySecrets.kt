@@ -33,6 +33,9 @@ object SpotifySecrets {
     @Volatile
     private var appContext: Context? = null
 
+    @Volatile
+    private var memoryCache: List<SecretData>? = null
+
     fun init(context: Context) {
         if (appContext == null) appContext = context.applicationContext
     }
@@ -40,13 +43,14 @@ object SpotifySecrets {
     private fun getPrefs() = appContext?.getSharedPreferences("spotify_secrets_prefs", Context.MODE_PRIVATE)
 
     fun current(): List<SecretData> {
+        memoryCache?.takeIf { it.isNotEmpty() }?.let { return it }
         val prefs = getPrefs() ?: return BUNDLED
         val raw = prefs.getString("spotify_secrets_json", "") ?: ""
         if (raw.isBlank()) return BUNDLED
         
         return try {
             val type = object : TypeToken<List<SecretData>>() {}.type
-            gson.fromJson<List<SecretData>>(raw, type).ifEmpty { BUNDLED }
+            gson.fromJson<List<SecretData>>(raw, type).ifEmpty { BUNDLED }.also { memoryCache = it }
         } catch (e: Exception) {
             BUNDLED
         }
@@ -93,6 +97,7 @@ object SpotifySecrets {
     }
 
     private fun persist(list: List<SecretData>) {
+        memoryCache = list
         getPrefs()?.edit()
             ?.putString("spotify_secrets_json", gson.toJson(list))
             ?.putLong("spotify_secrets_fetched_at", System.currentTimeMillis())

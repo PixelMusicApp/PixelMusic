@@ -319,7 +319,7 @@ object ShareVideoGenerator {
         )
         for (raw in candidates) {
             val cleaned = raw.removePrefix("youtube://").removePrefix("youtube_").trim()
-            if (cleaned.isNotBlank() && !cleaned.startsWith("-15")) {
+            if (cleaned.matches(Regex("^[a-zA-Z0-9_-]{1,64}$")) && !cleaned.startsWith("-15")) {
                 return cleaned
             }
         }
@@ -899,7 +899,9 @@ object ShareVideoGenerator {
 
                 continuation.invokeOnCancellation {
                     progressJob.cancel()
-                    transformer.cancel()
+                    android.os.Handler(android.os.Looper.getMainLooper()).post {
+                        runCatching { transformer.cancel() }
+                    }
                     frameFile.delete()
                     outputFile.delete()
                     PixelLogger.w(PixelLogger.Category.UI, "ShareVideo", "Video generation cancelled")

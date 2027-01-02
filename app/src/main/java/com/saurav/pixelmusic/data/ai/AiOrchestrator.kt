@@ -90,6 +90,7 @@ class AiOrchestrator @Inject constructor(
                 requestedModel = requestedModel
             )
         } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
             val failure = com.saurav.pixelmusic.data.ai.provider.AiProviderSupport.wrapThrowable(
                 provider.displayName,
                 e,
@@ -248,6 +249,7 @@ class AiOrchestrator @Inject constructor(
                 cacheDao.insert(AiCacheEntity(promptHash = hash, responseJson = response, timestamp = System.currentTimeMillis()))
                 return response
             } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
                 // AI Optimization: Robust failover logic—if one provider fails, we log and try the next in the chain
                 val failure = com.saurav.pixelmusic.data.ai.provider.AiProviderSupport.wrapThrowable(provider.displayName, e)
                 Timber.tag("AiOrchestrator").w(e, "Provider ${provider.name} failed: ${failure.message}")
