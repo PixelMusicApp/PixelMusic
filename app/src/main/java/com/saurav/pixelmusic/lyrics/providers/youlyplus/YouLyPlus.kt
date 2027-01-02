@@ -10,11 +10,11 @@ import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.request.get
 import io.ktor.client.request.parameter
 import io.ktor.serialization.kotlinx.json.json
-import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
-import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.selects.select
+import kotlinx.coroutines.supervisorScope
 import kotlinx.serialization.json.Json
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicReference
@@ -60,38 +60,43 @@ object YouLyPlus {
         album: String? = null,
         id: String? = null,
         isrc: String? = null,
-    ): Result<String> = runCatching {
-        val scope = CoroutineScope(Dispatchers.IO)
-        val jobs = servers.map { server ->
-            server to scope.async {
-                fetchFromServer(server, title, artist, duration, album, id, isrc)
+    ): Result<String> = try {
+        supervisorScope {
+            val jobs = servers.map { server ->
+                server to async(Dispatchers.IO) {
+                    fetchFromServer(server, title, artist, duration, album, id, isrc)
+                }
             }
-        }
 
-        try {
-            val remaining = jobs.toMutableList()
-            while (remaining.isNotEmpty()) {
-                val (winServer, winLyrics) = select {
-                    remaining.forEach { (srv, deferred) ->
-                        deferred.onAwait { response -> srv to response }
+            try {
+                val remaining = jobs.toMutableList()
+                while (remaining.isNotEmpty()) {
+                    val (winServer, winLyrics) = select {
+                        remaining.forEach { (srv, deferred) ->
+                            deferred.onAwait { response -> srv to response }
+                        }
+                    }
+                    remaining.removeAll { it.first == winServer }
+
+                    val lrc = winLyrics?.let { resp ->
+                        resp.syncedLyrics?.takeIf { it.isNotBlank() }
+                            ?: resp.lyrics?.convertToLrc()?.takeIf { it.isNotBlank() }
+                            ?: resp.plainLyrics?.takeIf { it.isNotBlank() }
+                    }
+                    if (!lrc.isNullOrBlank()) {
+                        lastWorkingServer.set(winServer)
+                        return@supervisorScope Result.success(lrc)
                     }
                 }
-                remaining.removeAll { it.first == winServer }
-
-                val lrc = winLyrics?.let { resp ->
-                    resp.syncedLyrics?.takeIf { it.isNotBlank() }
-                        ?: resp.lyrics?.convertToLrc()?.takeIf { it.isNotBlank() }
-                        ?: resp.plainLyrics?.takeIf { it.isNotBlank() }
-                }
-                if (!lrc.isNullOrBlank()) {
-                    lastWorkingServer.set(winServer)
-                    return@runCatching lrc
-                }
+                Result.failure(IllegalStateException("No lyrics found from any YouLyPlus server"))
+            } finally {
+                jobs.forEach { (_, job) -> job.cancel() }
             }
-            throw IllegalStateException("No lyrics found from any YouLyPlus server")
-        } finally {
-            scope.coroutineContext.cancelChildren()
         }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (t: Throwable) {
+        Result.failure(t)
     }
 
     suspend fun getAllLyrics(
@@ -102,10 +107,9 @@ object YouLyPlus {
         id: String? = null,
         isrc: String? = null,
         callback: (String) -> Unit,
-    ) {
-        val scope = CoroutineScope(Dispatchers.IO)
+    ) = supervisorScope {
         val jobs = servers.map { server ->
-            scope.async {
+            async(Dispatchers.IO) {
                 runCatching {
                     val response = fetchFromServer(server, title, artist, duration, album, id, isrc)
                     if (response != null) {
@@ -119,14 +123,14 @@ object YouLyPlus {
         try {
             val remaining = jobs.toMutableList()
             while (remaining.isNotEmpty()) {
-                val lrc = select {
-                    remaining.forEach { deferred -> deferred.onAwait { it } }
+                val (winner, lrc) = select {
+                    remaining.forEach { deferred -> deferred.onAwait { deferred to it } }
                 }
-                remaining.removeAll { it.isCompleted }
+                remaining.remove(winner)
                 if (!lrc.isNullOrBlank()) callback(lrc)
             }
         } finally {
-            scope.coroutineContext.cancelChildren()
+            jobs.forEach { it.cancel() }
         }
     }
 

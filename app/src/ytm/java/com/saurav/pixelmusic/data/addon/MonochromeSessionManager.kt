@@ -616,8 +616,8 @@ class MonochromeSessionManager @Inject constructor(
                         cacheMode = WebSettings.LOAD_NO_CACHE
                         loadWithOverviewMode = true
                         useWideViewPort = true
-                        allowContentAccess = true
-                        allowFileAccess = true
+                        allowContentAccess = false
+                        allowFileAccess = false
                         javaScriptCanOpenWindowsAutomatically = true
                     }
 

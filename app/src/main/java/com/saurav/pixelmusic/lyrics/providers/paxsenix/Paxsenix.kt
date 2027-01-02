@@ -15,11 +15,10 @@ import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.parameter
 import io.ktor.serialization.kotlinx.json.json
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
-import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.selects.select
+import kotlinx.coroutines.supervisorScope
 import kotlinx.serialization.json.Json
 import timber.log.Timber
 import java.util.Locale
@@ -151,33 +150,35 @@ object Paxsenix {
         }
 
         val candidates = allResults.take(5)
-        val scope = CoroutineScope(Dispatchers.IO)
-        val jobs = candidates.map { (result, _) ->
-            scope.async {
-                result to runCatching { fetchLyricsForTrackWithType(result.id) }.getOrDefault("" to false)
-            }
-        }
-
         var plainFallback: String? = null
-        try {
-            val remaining = jobs.toMutableList()
-            while (remaining.isNotEmpty()) {
-                val (_, lrcPair) = select {
-                    remaining.forEach { deferred -> deferred.onAwait { it } }
+        val wordTimedWinner = supervisorScope {
+            val jobs = candidates.map { (result, _) ->
+                async(Dispatchers.IO) {
+                    result to runCatching { fetchLyricsForTrackWithType(result.id) }.getOrDefault("" to false)
                 }
-                remaining.removeAll { it.isCompleted }
-                val (lrc, hasWordTimings) = lrcPair
-                if (lrc.isNotEmpty()) {
-                    if (hasWordTimings) {
-                        return Result.success(lrc)
-                    } else if (plainFallback == null) {
-                        plainFallback = lrc
+            }
+            try {
+                val remaining = jobs.toMutableList()
+                while (remaining.isNotEmpty()) {
+                    val (winner, pair) = select {
+                        remaining.forEach { deferred -> deferred.onAwait { deferred to it } }
+                    }
+                    remaining.remove(winner)
+                    val (lrc, hasWordTimings) = pair.second
+                    if (lrc.isNotEmpty()) {
+                        if (hasWordTimings) {
+                            return@supervisorScope lrc
+                        } else if (plainFallback == null) {
+                            plainFallback = lrc
+                        }
                     }
                 }
+                null
+            } finally {
+                jobs.forEach { it.cancel() }
             }
-        } finally {
-            scope.coroutineContext.cancelChildren()
         }
+        if (wordTimedWinner != null) return Result.success(wordTimedWinner)
 
         plainFallback?.let { return Result.success(it) }
         return Result.failure(IllegalStateException("No lyrics available from Paxsenix"))
@@ -328,31 +329,35 @@ object Paxsenix {
         }
 
         val candidates = scoredResults.take(3)
-        val scope = CoroutineScope(Dispatchers.IO)
-        val jobs = candidates.map { (result, _) ->
-            scope.async {
-                runCatching { fetchLyricsForTrackWithType(result.id) }.getOrDefault("" to false)
-            }
-        }
-        try {
-            val remaining = jobs.toMutableList()
-            while (remaining.isNotEmpty()) {
-                val (lrc, hasWordTimings) = select {
-                    remaining.forEach { deferred -> deferred.onAwait { it } }
+        val emittedWordTimed = supervisorScope {
+            val jobs = candidates.map { (result, _) ->
+                async(Dispatchers.IO) {
+                    runCatching { fetchLyricsForTrackWithType(result.id) }.getOrDefault("" to false)
                 }
-                remaining.removeAll { it.isCompleted }
-                if (lrc.isNotEmpty()) {
-                    if (hasWordTimings) {
-                        callback(lrc)
-                        return
-                    } else if (plainFallback == null) {
-                        plainFallback = lrc
+            }
+            try {
+                val remaining = jobs.toMutableList()
+                while (remaining.isNotEmpty()) {
+                    val (winner, lrcPair) = select {
+                        remaining.forEach { deferred -> deferred.onAwait { deferred to it } }
+                    }
+                    remaining.remove(winner)
+                    val (lrc, hasWordTimings) = lrcPair
+                    if (lrc.isNotEmpty()) {
+                        if (hasWordTimings) {
+                            callback(lrc)
+                            return@supervisorScope true
+                        } else if (plainFallback == null) {
+                            plainFallback = lrc
+                        }
                     }
                 }
+                false
+            } finally {
+                jobs.forEach { it.cancel() }
             }
-        } finally {
-            scope.coroutineContext.cancelChildren()
         }
+        if (emittedWordTimed) return
 
         plainFallback?.let { callback(it) }
     }
