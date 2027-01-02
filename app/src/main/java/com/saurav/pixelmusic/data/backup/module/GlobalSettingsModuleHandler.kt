@@ -21,13 +21,13 @@ class GlobalSettingsModuleHandler @Inject constructor(
 
     override suspend fun export(): String = withContext(Dispatchers.IO) {
         val entries = userPreferencesRepository.exportPreferencesForBackup()
-            .filter { it.key !in EXCLUDED_KEYS }
+            .filter { it.key !in EXCLUDED_KEYS && !UserPreferencesRepository.isSensitiveCredentialKey(it.key) }
         gson.toJson(entries)
     }
 
     override suspend fun countEntries(): Int = withContext(Dispatchers.IO) {
         userPreferencesRepository.exportPreferencesForBackup()
-            .count { it.key !in EXCLUDED_KEYS }
+            .count { it.key !in EXCLUDED_KEYS && !UserPreferencesRepository.isSensitiveCredentialKey(it.key) }
     }
 
     override suspend fun snapshot(): String = export()
@@ -49,9 +49,10 @@ class GlobalSettingsModuleHandler @Inject constructor(
     override suspend fun rollback(snapshot: String) = restore(snapshot)
 
     companion object {
-        /** Keys managed by dedicated module handlers, excluded from global settings. */
+        /** Keys managed by dedicated module handlers or containing sensitive credentials, excluded from global settings. */
         val EXCLUDED_KEYS = PlaylistsModuleHandler.PLAYLIST_KEYS +
             QuickFillModuleHandler.QUICK_FILL_KEYS +
-            EqualizerModuleHandler.EQUALIZER_KEYS
+            EqualizerModuleHandler.EQUALIZER_KEYS +
+            UserPreferencesRepository.SENSITIVE_CREDENTIAL_KEY_NAMES
     }
 }

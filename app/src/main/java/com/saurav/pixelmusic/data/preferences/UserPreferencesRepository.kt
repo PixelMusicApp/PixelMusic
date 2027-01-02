@@ -344,7 +344,10 @@ constructor(
         PreferencesKeys.LAST_SEEN_CHANGELOG_VERSION.name,
         PreferencesKeys.BACKUP_INFO_DISMISSED.name,
         "backup_history_json"
-    )
+    ) + SENSITIVE_CREDENTIAL_KEY_NAMES
+
+    private fun isExcludedFromBackup(keyName: String): Boolean =
+        keyName in backupExcludedKeyNames || isSensitiveCredentialKey(keyName)
 
     private val autoBackupVolatileKeyNames = setOf(
         PreferencesKeys.INITIAL_SETUP_DONE.name,
@@ -379,7 +382,7 @@ constructor(
         PreferencesKeys.PROFILE_AVATAR_WIRE_DATA.name,
         PreferencesKeys.BACKUP_INFO_DISMISSED.name,
         "backup_history_json"
-    )
+    ) + SENSITIVE_CREDENTIAL_KEY_NAMES
 
     private object PreferencesKeys {
         val APP_REBRAND_DIALOG_SHOWN = booleanPreferencesKey("app_rebrand_dialog_shown")
@@ -2251,6 +2254,38 @@ constructor(
         /** Default word-based delimiters (matched case-insensitively with whitespace boundaries) */
         val DEFAULT_ARTIST_WORD_DELIMITERS = listOf("featuring", "feat.", "feat", "ft.", "ft", "vs.", "vs", "versus", "with", "prod.", "prod")
         const val DEFAULT_ALBUM_ART_CACHE_LIMIT_MB = 200
+
+        /**
+         * Credential, API key, proxy auth, and scrobbling token keys stored in the shared
+         * settings DataStore that must NEVER be exported to .pxpl / auto-backup files or
+         * overwritten during backup restore.
+         */
+        val SENSITIVE_CREDENTIAL_KEY_NAMES: Set<String> = buildSet {
+            com.saurav.pixelmusic.data.ai.provider.AiProvider.entries.forEach { provider ->
+                add("${provider.name.lowercase()}_api_key")
+            }
+            add("network_proxy_username")
+            add("network_proxy_password")
+            add("lastfm_session")
+            add("librefm_session")
+            add("listenbrainz_token")
+        }
+
+        private val SENSITIVE_KEY_SUFFIXES = listOf(
+            "_api_key",
+            "_password",
+            "_token",
+            "_session",
+            "_secret",
+            "_cookie",
+            "_cookies"
+        )
+
+        fun isSensitiveCredentialKey(keyName: String): Boolean {
+            if (keyName in SENSITIVE_CREDENTIAL_KEY_NAMES) return true
+            val lower = keyName.lowercase()
+            return SENSITIVE_KEY_SUFFIXES.any { lower.endsWith(it) }
+        }
     }
 
     val navBarCornerRadiusFlow: Flow<Int> =
@@ -2771,7 +2806,7 @@ constructor(
         if (keyNames.isEmpty()) return
         dataStore.edit { preferences ->
             preferences.asMap().keys
-                .filter { key -> key.name in keyNames && key.name !in backupExcludedKeyNames }
+                .filter { key -> key.name in keyNames && !isExcludedFromBackup(key.name) }
                 .forEach { key ->
                     @Suppress("UNCHECKED_CAST")
                     preferences.remove(key as Preferences.Key<Any>)
@@ -2780,10 +2815,9 @@ constructor(
     }
 
     suspend fun clearPreferencesExceptKeys(excludedKeyNames: Set<String>) {
-        val protectedKeyNames = excludedKeyNames + backupExcludedKeyNames
         dataStore.edit { preferences ->
             preferences.asMap().keys
-                .filterNot { key -> key.name in protectedKeyNames }
+                .filterNot { key -> key.name in excludedKeyNames || isExcludedFromBackup(key.name) }
                 .forEach { key ->
                     @Suppress("UNCHECKED_CAST")
                     preferences.remove(key as Preferences.Key<Any>)
@@ -2795,7 +2829,7 @@ constructor(
         val snapshot = dataStore.data.first().asMap()
         return snapshot.mapNotNull { (key, value) ->
             val keyName = key.name
-            if (keyName in backupExcludedKeyNames) {
+            if (isExcludedFromBackup(keyName)) {
                 return@mapNotNull null
             }
             when (value) {
@@ -2849,7 +2883,7 @@ constructor(
         dataStore.edit { preferences ->
             if (clearExisting) {
                 preferences.asMap().keys
-                    .filterNot { key -> key.name in backupExcludedKeyNames }
+                    .filterNot { key -> isExcludedFromBackup(key.name) }
                     .forEach { key ->
                         @Suppress("UNCHECKED_CAST")
                         preferences.remove(key as Preferences.Key<Any>)
@@ -2857,7 +2891,7 @@ constructor(
             }
 
             entries.forEach { entry ->
-                if (entry.key in backupExcludedKeyNames) {
+                if (isExcludedFromBackup(entry.key)) {
                     return@forEach
                 }
                 when (entry.type) {

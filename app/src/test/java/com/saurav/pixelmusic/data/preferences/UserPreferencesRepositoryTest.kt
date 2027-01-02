@@ -1,10 +1,13 @@
 package com.saurav.pixelmusic.data.preferences
 
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import java.nio.file.Files
@@ -97,6 +100,55 @@ class UserPreferencesRepositoryTest {
                 clearExisting = false
             )
             assertEquals(MIN_NAV_BAR_CORNER_RADIUS, repository.navBarCornerRadiusFlow.first())
+        } finally {
+            tempDir.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `exportPreferencesForBackup excludes AI keys, proxy auth, and scrobble tokens and preserves them on restore`() = runTest {
+        val tempDir = Files.createTempDirectory("user-preferences-repository-test")
+        try {
+            val dataStore = PreferenceDataStoreFactory.create(
+                scope = backgroundScope,
+                produceFile = { tempDir.resolve("settings.preferences_pb").toFile() }
+            )
+            val repository = UserPreferencesRepository(dataStore = dataStore, json = Json)
+
+            dataStore.edit { prefs ->
+                prefs[stringPreferencesKey("gemini_api_key")] = "secret-gemini"
+                prefs[stringPreferencesKey("openai_api_key")] = "secret-openai"
+                prefs[stringPreferencesKey("network_proxy_username")] = "proxy-user"
+                prefs[stringPreferencesKey("network_proxy_password")] = "proxy-pass"
+                prefs[stringPreferencesKey("lastfm_session")] = "lastfm-sess"
+                prefs[stringPreferencesKey("librefm_session")] = "librefm-sess"
+                prefs[stringPreferencesKey("listenbrainz_token")] = "lb-token"
+            }
+            repository.setNavBarStyle("compact")
+
+            val exportedKeys = repository.exportPreferencesForBackup().map { it.key }.toSet()
+            assertTrue("nav_bar_style" in exportedKeys)
+            assertFalse("gemini_api_key" in exportedKeys)
+            assertFalse("openai_api_key" in exportedKeys)
+            assertFalse("network_proxy_username" in exportedKeys)
+            assertFalse("network_proxy_password" in exportedKeys)
+            assertFalse("lastfm_session" in exportedKeys)
+            assertFalse("librefm_session" in exportedKeys)
+            assertFalse("listenbrainz_token" in exportedKeys)
+
+            repository.importPreferencesFromBackup(
+                entries = listOf(
+                    PreferenceBackupEntry(key = "nav_bar_style", type = "string", stringValue = "restored"),
+                    PreferenceBackupEntry(key = "gemini_api_key", type = "string", stringValue = "attacker-key")
+                ),
+                clearExisting = true
+            )
+
+            val afterRestore = dataStore.data.first()
+            assertEquals("restored", repository.navBarStyleFlow.first())
+            assertEquals("secret-gemini", afterRestore[stringPreferencesKey("gemini_api_key")])
+            assertEquals("proxy-pass", afterRestore[stringPreferencesKey("network_proxy_password")])
+            assertEquals("lb-token", afterRestore[stringPreferencesKey("listenbrainz_token")])
         } finally {
             tempDir.toFile().deleteRecursively()
         }
