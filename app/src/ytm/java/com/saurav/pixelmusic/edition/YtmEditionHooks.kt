@@ -3225,23 +3225,38 @@ class YtmEditionHooks @Inject constructor(
                     .replace(Regex("\\s+"), " ")
                     .trim()
 
-            fun toTokens(normalized: String): Set<String> =
-                normalized.split(' ').filter { it.length >= 2 }.toSet()
-                    .ifEmpty { normalized.split(' ').filter { it.isNotBlank() }.toSet() }
+            val artistStopWords = setOf(
+                "the", "and", "feat", "ft", "with", "prod", "by", "of",
+                "dj", "mc", "vs", "from", "official", "music", "audio", "video"
+            )
+
+            fun toTokens(normalized: String, excludeStopWords: Boolean = false): Set<String> {
+                val base = normalized.split(' ').filter {
+                    it.length >= 2 && (!excludeStopWords || it !in artistStopWords)
+                }.toSet()
+                return base.ifEmpty {
+                    normalized.split(' ').filter {
+                        it.isNotBlank() && (!excludeStopWords || it !in artistStopWords)
+                    }.toSet()
+                }
+            }
 
             val normQueryTitle = normalizeText(cleanTitle)
             val normQueryArtist = normalizeText(cleanArtist)
             val queryTitleTokens = toTokens(normQueryTitle)
-            val queryArtistTokens = toTokens(normQueryArtist)
+            val queryArtistTokens = toTokens(normQueryArtist, excludeStopWords = true)
 
             fun artistMatches(candidate: Song): Boolean {
                 if (queryArtistTokens.isEmpty()) return true
                 val candArtistNorm = normalizeText(JioSaavnHelper.cleanSearchArtist(candidate.artist))
                 if (candArtistNorm.isBlank()) return false
-                if (candArtistNorm.contains(normQueryArtist) || (candArtistNorm.length >= 3 && normQueryArtist.contains(candArtistNorm))) {
+                if (normQueryArtist.length >= 3 &&
+                    (candArtistNorm.contains(normQueryArtist) || (candArtistNorm.length >= 3 && normQueryArtist.contains(candArtistNorm)))
+                ) {
                     return true
                 }
-                return (queryArtistTokens intersect toTokens(candArtistNorm)).isNotEmpty()
+                val candArtistTokens = toTokens(candArtistNorm, excludeStopWords = true)
+                return (queryArtistTokens intersect candArtistTokens).isNotEmpty()
             }
 
             val officialCandidates = songs.filter(::hasOfficialArt)
@@ -3253,7 +3268,7 @@ class YtmEditionHooks @Inject constructor(
                 // 1b. Normalized title (either direction) + artist match
                 ?: officialCandidates.firstOrNull { candidate ->
                     val candTitleNorm = normalizeText(JioSaavnHelper.cleanSearchTitle(candidate.title))
-                    val titleDirect = candTitleNorm.isNotBlank() && (
+                    val titleDirect = normQueryTitle.isNotBlank() && candTitleNorm.isNotBlank() && (
                         candTitleNorm.contains(normQueryTitle) ||
                             (candTitleNorm.length >= 3 && normQueryTitle.contains(candTitleNorm))
                         )

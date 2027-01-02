@@ -347,10 +347,10 @@ fun BrickBreakerOverlay(
             val particleIterator = particles.listIterator()
             while (particleIterator.hasNext()) {
                 val p = particleIterator.next()
-                if (p.life <= 0) {
+                val newLife = p.life - deltaTime * 1.5f
+                if (newLife <= 0f) {
                     particleIterator.remove()
                 } else {
-                    val newLife = p.life - deltaTime * 1.5f
                     val grav = 800f
                     val newVy = p.velocity.y + grav * deltaTime
                     val newPos = p.position + Offset(p.velocity.x * deltaTime, newVy * deltaTime)
@@ -629,8 +629,9 @@ fun BrickBreakerOverlay(
                                     if (!hasGameStarted) return@detectDragGestures
                                     change.consume()
                                     if (areaSize != IntSize.Zero) {
+                                        val maxPaddleX = (areaSize.width - paddleWidthPx).coerceAtLeast(0f)
                                         paddleX = (paddleX + dragAmount.x)
-                                            .coerceIn(0f, areaSize.width - paddleWidthPx)
+                                            .coerceIn(0f, maxPaddleX)
 
                                         if (!ballLaunched) {
                                             attachBallToPaddle()
@@ -662,11 +663,14 @@ fun BrickBreakerOverlay(
                     
                     // Draw Particles
                     particles.forEach { p ->
-                        drawCircle(
-                            color = p.color.copy(alpha = p.alpha * p.life),
-                            radius = p.radius * p.life,
-                            center = p.position
-                        )
+                        val life = p.life.coerceIn(0f, 1f)
+                        if (life > 0f) {
+                            drawCircle(
+                                color = p.color.copy(alpha = (p.alpha * life).coerceIn(0f, 1f)),
+                                radius = (p.radius * life).coerceAtLeast(0f),
+                                center = p.position
+                            )
+                        }
                     }
 
                     // Draw Paddle (Flat, Pill Shape)

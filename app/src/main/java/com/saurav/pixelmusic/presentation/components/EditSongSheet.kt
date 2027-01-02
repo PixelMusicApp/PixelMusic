@@ -641,11 +641,11 @@ private fun EditSongContent(
                         Spacer(modifier = Modifier.width(8.dp))
                         FilledTonalIconButton(
                             onClick = {
-                                val encodedTitle = URLEncoder.encode(title, "UTF-8")
-                                val encodedArtist = URLEncoder.encode(artist, "UTF-8")
-                                val url = "https://lrclib.net/search/$encodedTitle%20$encodedArtist"
+                                val query = listOf(title, artist).filter { it.isNotBlank() }.joinToString(" ")
+                                val encodedQuery = Uri.encode(query)
+                                val url = "https://lrclib.net/search/$encodedQuery"
                                 val intent = Intent(Intent.ACTION_VIEW).setData(Uri.parse(url))
-                                context.startActivity(intent)
+                                runCatching { context.startActivity(intent) }
                             },
                         ) {
                             Icon(

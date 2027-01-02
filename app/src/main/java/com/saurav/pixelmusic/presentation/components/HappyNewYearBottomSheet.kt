@@ -121,7 +121,17 @@ object HappyNewYearSheetPrefs {
     private fun prefs(context: Context) =
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
+    private const val KEY_SHEET_DISMISSED_YEAR = "sheet_dismissed_year"
+
     private fun currentYear(): Int = Calendar.getInstance().get(Calendar.YEAR)
+
+    private fun isInNewYearSeason(): Boolean {
+        val cal = Calendar.getInstance()
+        val month = cal.get(Calendar.MONTH)
+        val day = cal.get(Calendar.DAY_OF_MONTH)
+        return (month == Calendar.DECEMBER && day >= 31) ||
+            (month == Calendar.JANUARY && day <= 14)
+    }
 
     private fun ensureWindowStartMs(context: Context): Long {
         val p = prefs(context)
@@ -145,7 +155,8 @@ object HappyNewYearSheetPrefs {
         return (WINDOW_DURATION_MS - elapsed).coerceAtLeast(0L)
     }
 
-    fun isWithinGreetingWindow(context: Context): Boolean = remainingWindowMs(context) > 0L
+    fun isWithinGreetingWindow(context: Context): Boolean =
+        isInNewYearSeason() && remainingWindowMs(context) > 0L
 
     fun isDisabled(context: Context): Boolean =
         prefs(context).getBoolean(KEY_DISABLED, false)
@@ -156,8 +167,16 @@ object HappyNewYearSheetPrefs {
             .apply()
     }
 
+    fun markSheetDismissed(context: Context) {
+        prefs(context).edit()
+            .putInt(KEY_SHEET_DISMISSED_YEAR, currentYear())
+            .apply()
+    }
+
     fun shouldShow(context: Context): Boolean =
-        !isDisabled(context) && isWithinGreetingWindow(context)
+        !isDisabled(context) &&
+            isWithinGreetingWindow(context) &&
+            prefs(context).getInt(KEY_SHEET_DISMISSED_YEAR, -1) != currentYear()
 
     fun shouldShowInAppNotification(context: Context): Boolean {
         if (!isWithinGreetingWindow(context) || isDisabled(context)) return false

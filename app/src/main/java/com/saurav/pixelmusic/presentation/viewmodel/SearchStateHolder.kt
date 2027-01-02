@@ -87,10 +87,10 @@ class SearchStateHolder @Inject constructor(
     private var scope: CoroutineScope? = null
     private var searchJob: Job? = null
 
-    private var lastContinuationToken: String? = null
-    private var activeSearchQuery: String? = null
-    private var activeFilterType: SearchFilterType = SearchFilterType.ALL
-    private var isLoadingMore = false
+    @Volatile private var lastContinuationToken: String? = null
+    @Volatile private var activeSearchQuery: String? = null
+    @Volatile private var activeFilterType: SearchFilterType = SearchFilterType.ALL
+    @Volatile private var isLoadingMore = false
 
     private fun buildCacheKey(
         source: SearchSource,
@@ -223,13 +223,18 @@ class SearchStateHolder @Inject constructor(
     fun loadMoreSearch() {
         val query = activeSearchQuery ?: return
         val filter = activeFilterType
+        val requestId = latestSearchRequestId.get()
         if (isLoadingMore) return
 
         isLoadingMore = true
         scope?.launch(Dispatchers.IO) {
             try {
                 val newItems = editionHooks.loadMoreSearch(query, filter)
-                if (newItems.isNotEmpty()) {
+                if (newItems.isNotEmpty() &&
+                    requestId == latestSearchRequestId.get() &&
+                    activeSearchQuery == query &&
+                    activeFilterType == filter
+                ) {
                     val currentList = _searchResults.value
                     _searchResults.value = (currentList + newItems).toImmutableList()
                 }

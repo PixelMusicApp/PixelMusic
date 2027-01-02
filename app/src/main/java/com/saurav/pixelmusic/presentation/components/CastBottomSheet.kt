@@ -367,7 +367,7 @@ fun CastBottomSheet(
                                 id.startsWith("bluetooth_") -> {
                                     val intent = Intent(Settings.ACTION_BLUETOOTH_SETTINGS)
                                     intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                    context.startActivity(intent)
+                                    runCatching { context.startActivity(intent) }
                                 }
                                 else -> routes.firstOrNull { it.id == id }?.let { playerViewModel.selectRoute(it) }
                             }
@@ -386,12 +386,12 @@ fun CastBottomSheet(
                         onTurnOnWifi = {
                             val intent = Intent(Settings.ACTION_WIFI_SETTINGS)
                             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                            context.startActivity(intent)
+                            runCatching { context.startActivity(intent) }
                         },
                         onOpenBluetoothSettings = {
                             val intent = Intent(Settings.ACTION_BLUETOOTH_SETTINGS)
                             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                            context.startActivity(intent)
+                            runCatching { context.startActivity(intent) }
                         },
                         onRefresh = {
                             playerViewModel.refreshCastRoutes()

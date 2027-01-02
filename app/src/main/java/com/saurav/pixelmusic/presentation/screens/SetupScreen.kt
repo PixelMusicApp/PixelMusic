@@ -627,7 +627,7 @@ fun OverlayPermissionPage(
                 val intent = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION).apply {
                     data = Uri.parse("package:${context.packageName}")
                 }
-                context.startActivity(intent)
+                runCatching { context.startActivity(intent) }
             }
         }
     ) {
@@ -1394,7 +1394,7 @@ fun AlarmsPermissionPage(
                 val intent = Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM)
                 val uri = "package:${context.packageName}".toUri()
                 intent.data = uri
-                context.startActivity(intent)
+                runCatching { context.startActivity(intent) }
             }
         }
     ) {

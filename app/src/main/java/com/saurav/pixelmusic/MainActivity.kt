@@ -657,7 +657,12 @@ class MainActivity : ComponentActivity() {
 
                 if (showHappyNewYearSheet) {
                     com.saurav.pixelmusic.presentation.components.HappyNewYearBottomSheet(
-                        onDismiss = { showHappyNewYearSheet = false },
+                        onDismiss = {
+                            com.saurav.pixelmusic.presentation.components.HappyNewYearSheetPrefs.markSheetDismissed(
+                                this@MainActivity
+                            )
+                            showHappyNewYearSheet = false
+                        },
                         onTurnOff = {
                             com.saurav.pixelmusic.presentation.components.HappyNewYearSheetPrefs.setDisabled(
                                 this@MainActivity,
