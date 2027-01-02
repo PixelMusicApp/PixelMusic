@@ -4,22 +4,32 @@ import android.content.Context
 import android.util.Xml
 import androidx.core.text.HtmlCompat
 import com.saurav.pixelmusic.data.model.Song
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.json.JSONObject
 import org.xmlpull.v1.XmlPullParser
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.FilterInputStream
+import java.io.IOException
 import java.io.InputStream
 import java.net.HttpURLConnection
+import java.net.Inet4Address
+import java.net.Inet6Address
+import java.net.InetAddress
 import java.net.URL
 import java.net.URLEncoder
 import java.security.MessageDigest
+import java.util.UUID
 
 @Serializable
 data class RssPodcastEpisode(
@@ -71,7 +81,12 @@ data class ItunesPodcastResult(
 object PodcastRssRepository {
     private const val STORE_FILE_NAME = "rss_podcast_feeds.json"
     private const val MAX_EPISODES_PER_FEED = 150
+    private const val MAX_RSS_BYTES = 5L * 1024L * 1024L
+    private const val MAX_SEARCH_BYTES = 2L * 1024L * 1024L
+    private const val MAX_OPML_IMPORT_FEEDS = 50
     private const val USER_AGENT = "PixelMusic/1.0 (Android Podcast Client)"
+
+    private val storeMutex = Mutex()
 
     private val json = Json {
         ignoreUnknownKeys = true
@@ -86,62 +101,92 @@ object PodcastRssRepository {
 
     suspend fun ensureLoaded(context: Context): List<RssPodcastFeed> {
         if (loadedFromDisk) return _feeds.value
-        val loaded = withContext(Dispatchers.IO) { readFromDisk(context) }
-        _feeds.value = loaded
-        loadedFromDisk = true
-        return loaded
+        return storeMutex.withLock {
+            if (loadedFromDisk) return@withLock _feeds.value
+            val loaded = withContext(Dispatchers.IO) { readFromDisk(context) }
+            _feeds.value = loaded
+            loadedFromDisk = true
+            loaded
+        }
     }
 
     suspend fun subscribe(context: Context, rawUrl: String): Result<RssPodcastFeed> =
         withContext(Dispatchers.IO) {
-            runCatching {
+            try {
                 val normalizedUrl = normalizeFeedUrl(rawUrl)
-                require(normalizedUrl.startsWith("http://") || normalizedUrl.startsWith("https://")) {
+                require(isHttpOrHttps(normalizedUrl)) {
                     "Enter a valid http:// or https:// RSS feed URL"
                 }
                 val parsed = fetchAndParseFeed(normalizedUrl)
                 require(parsed.episodes.isNotEmpty()) {
                     "No playable audio episodes found in this RSS feed"
                 }
-                val current = if (loadedFromDisk) _feeds.value else readFromDisk(context)
-                val updated = listOf(parsed) + current.filterNot {
-                    it.feedUrl.equals(parsed.feedUrl, ignoreCase = true)
+                storeMutex.withLock {
+                    val current = if (loadedFromDisk) _feeds.value else readFromDisk(context)
+                    val updated = listOf(parsed) + current.filterNot {
+                        it.feedUrl.equals(parsed.feedUrl, ignoreCase = true)
+                    }
+                    writeToDisk(context, updated)
+                    _feeds.value = updated
+                    loadedFromDisk = true
                 }
-                writeToDisk(context, updated)
-                _feeds.value = updated
-                loadedFromDisk = true
-                parsed
+                Result.success(parsed)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Result.failure(e)
             }
         }
 
     suspend fun unsubscribe(context: Context, feedUrl: String) = withContext(Dispatchers.IO) {
-        val current = if (loadedFromDisk) _feeds.value else readFromDisk(context)
-        val updated = current.filterNot { it.feedUrl.equals(feedUrl, ignoreCase = true) }
-        writeToDisk(context, updated)
-        _feeds.value = updated
-        loadedFromDisk = true
+        storeMutex.withLock {
+            val current = if (loadedFromDisk) _feeds.value else readFromDisk(context)
+            val updated = current.filterNot { it.feedUrl.equals(feedUrl, ignoreCase = true) }
+            writeToDisk(context, updated)
+            _feeds.value = updated
+            loadedFromDisk = true
+        }
     }
 
     suspend fun refreshFeed(context: Context, feedUrl: String): Result<RssPodcastFeed> =
         subscribe(context, feedUrl)
 
     suspend fun refreshAll(context: Context) = withContext(Dispatchers.IO) {
-        val current = if (loadedFromDisk) _feeds.value else readFromDisk(context)
-        if (current.isEmpty()) return@withContext
-        val refreshed = current.map { existing ->
-            runCatching { fetchAndParseFeed(existing.feedUrl) }.getOrElse { existing }
+        val snapshot = storeMutex.withLock {
+            val loaded = if (loadedFromDisk) _feeds.value else readFromDisk(context)
+            _feeds.value = loaded
+            loadedFromDisk = true
+            loaded
         }
-        writeToDisk(context, refreshed)
-        _feeds.value = refreshed
-        loadedFromDisk = true
+        if (snapshot.isEmpty()) return@withContext
+        val refreshedByUrl = linkedMapOf<String, RssPodcastFeed>()
+        for (existing in snapshot) {
+            val updatedFeed = try {
+                fetchAndParseFeed(existing.feedUrl)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                existing
+            }
+            refreshedByUrl[existing.feedUrl.lowercase()] = updatedFeed
+        }
+        storeMutex.withLock {
+            val latest = if (loadedFromDisk) _feeds.value else readFromDisk(context)
+            val merged = latest.map { feed ->
+                refreshedByUrl[feed.feedUrl.lowercase()] ?: feed
+            }
+            writeToDisk(context, merged)
+            _feeds.value = merged
+            loadedFromDisk = true
+        }
     }
 
     suspend fun importOpml(context: Context, inputStream: InputStream): Pair<Int, Int> =
         withContext(Dispatchers.IO) {
             val urls = parseOpmlFeedUrls(inputStream)
             var added = 0
-            var failed = 0
-            for (url in urls.take(30)) {
+            var failed = (urls.size - MAX_OPML_IMPORT_FEEDS).coerceAtLeast(0)
+            for (url in urls.take(MAX_OPML_IMPORT_FEEDS)) {
                 val res = subscribe(context, url)
                 if (res.isSuccess) added++ else failed++
             }
@@ -152,23 +197,23 @@ object PodcastRssRepository {
         withContext(Dispatchers.IO) {
             val q = query.trim()
             if (q.isBlank()) return@withContext emptyList()
-            runCatching {
+            try {
                 val encoded = URLEncoder.encode(q, "UTF-8")
                 val url = "https://itunes.apple.com/search?media=podcast&limit=15&term=$encoded"
                 val body = openConnectionFollowingRedirects(url).use { conn ->
-                    conn.inputStream.bufferedReader().use { it.readText() }
+                    readBoundedText(conn.inputStream, MAX_SEARCH_BYTES)
                 }
                 val root = JSONObject(body)
-                val arr = root.optJSONArray("results") ?: return@runCatching emptyList()
+                val arr = root.optJSONArray("results") ?: return@withContext emptyList()
                 buildList {
                     for (i in 0 until arr.length()) {
                         val obj = arr.optJSONObject(i) ?: continue
                         val feedUrl = obj.optString("feedUrl").trim()
                         val title = obj.optString("collectionName").trim()
-                        if (feedUrl.isBlank() || title.isBlank()) continue
+                        if (feedUrl.isBlank() || title.isBlank() || !isHttpOrHttps(feedUrl)) continue
                         val artwork = obj.optString("artworkUrl600").trim()
                             .ifBlank { obj.optString("artworkUrl100").trim() }
-                            .takeIf { it.isNotBlank() }
+                            .takeIf { it.isNotBlank() && isHttpOrHttps(it) }
                         add(
                             ItunesPodcastResult(
                                 feedUrl = feedUrl,
@@ -181,26 +226,125 @@ object PodcastRssRepository {
                         )
                     }
                 }
-            }.getOrDefault(emptyList())
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                emptyList()
+            }
         }
 
     private fun fetchAndParseFeed(feedUrl: String): RssPodcastFeed {
         return openConnectionFollowingRedirects(feedUrl).use { conn ->
             val finalUrl = conn.url?.toString()?.takeIf { it.isNotBlank() } ?: feedUrl
-            conn.inputStream.use { stream ->
+            BoundedInputStream(conn.inputStream, MAX_RSS_BYTES).use { stream ->
                 parseRssStream(stream, finalUrl)
             }
         }
     }
 
+    private fun isHttpOrHttps(url: String): Boolean =
+        url.startsWith("http://", ignoreCase = true) || url.startsWith("https://", ignoreCase = true)
+
+    private fun validatePublicHttpUrl(rawUrl: String, requireHttps: Boolean = false): URL {
+        val parsed = URL(rawUrl)
+        val protocol = parsed.protocol.lowercase()
+        require(protocol == "http" || protocol == "https") {
+            "Unsupported URL scheme: $protocol"
+        }
+        if (requireHttps) {
+            require(protocol == "https") {
+                "HTTPS downgrade redirect blocked"
+            }
+        }
+        val host = parsed.host.orEmpty().trim()
+        require(host.isNotBlank() && !host.equals("localhost", ignoreCase = true)) {
+            "Invalid or local host"
+        }
+        val addresses = InetAddress.getAllByName(host)
+        require(addresses.isNotEmpty()) { "Could not resolve host" }
+        for (addr in addresses) {
+            require(!isPrivateOrLocalAddress(addr)) {
+                "Blocked private or local network address"
+            }
+        }
+        return parsed
+    }
+
+    private fun isPrivateOrLocalAddress(addr: InetAddress): Boolean {
+        if (addr.isAnyLocalAddress ||
+            addr.isLoopbackAddress ||
+            addr.isLinkLocalAddress ||
+            addr.isSiteLocalAddress ||
+            addr.isMulticastAddress
+        ) {
+            return true
+        }
+        val bytes = addr.address
+        if (addr is Inet4Address && bytes.size == 4) {
+            val b0 = bytes[0].toInt() and 0xFF
+            val b1 = bytes[1].toInt() and 0xFF
+            // 100.64.0.0/10 (CGNAT) and 0.0.0.0/8
+            if (b0 == 0 || (b0 == 100 && b1 in 64..127)) return true
+        } else if (addr is Inet6Address && bytes.size == 16) {
+            val b0 = bytes[0].toInt() and 0xFF
+            // fc00::/7 (Unique Local Address)
+            if ((b0 and 0xFE) == 0xFC) return true
+        }
+        return false
+    }
+
+    private fun readBoundedText(input: InputStream, maxBytes: Long): String {
+        BoundedInputStream(input, maxBytes).use { bounded ->
+            val out = ByteArrayOutputStream()
+            val buf = ByteArray(8192)
+            while (true) {
+                val read = bounded.read(buf)
+                if (read < 0) break
+                out.write(buf, 0, read)
+            }
+            return out.toString(Charsets.UTF_8.name())
+        }
+    }
+
+    private class BoundedInputStream(
+        input: InputStream,
+        private val maxBytes: Long
+    ) : FilterInputStream(input) {
+        private var totalRead = 0L
+
+        override fun read(): Int {
+            val b = super.read()
+            if (b >= 0 && ++totalRead > maxBytes) {
+                throw IOException("Response exceeded size limit of $maxBytes bytes")
+            }
+            return b
+        }
+
+        override fun read(b: ByteArray, off: Int, len: Int): Int {
+            val n = super.read(b, off, len)
+            if (n > 0) {
+                totalRead += n
+                if (totalRead > maxBytes) {
+                    throw IOException("Response exceeded size limit of $maxBytes bytes")
+                }
+            }
+            return n
+        }
+    }
+
     private fun openConnectionFollowingRedirects(rawUrl: String): CloseableHttpConnection {
         var currentUrl = rawUrl
+        var requireHttps = false
         var redirects = 0
         while (redirects < 5) {
-            val conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
+            val validated = validatePublicHttpUrl(currentUrl, requireHttps = requireHttps)
+            if (validated.protocol.equals("https", ignoreCase = true)) {
+                requireHttps = true
+            }
+            val conn = (validated.openConnection() as HttpURLConnection).apply {
                 connectTimeout = 15_000
                 readTimeout = 15_000
-                instanceFollowRedirects = true
+                instanceFollowRedirects = false
                 setRequestProperty("User-Agent", USER_AGENT)
                 setRequestProperty("Accept", "application/rss+xml, application/xml, text/xml, */*")
             }
@@ -209,7 +353,7 @@ object PodcastRssRepository {
                 val location = conn.getHeaderField("Location")
                 conn.disconnect()
                 if (location.isNullOrBlank()) throw IllegalStateException("Empty redirect location")
-                currentUrl = URL(URL(currentUrl), location).toString()
+                currentUrl = URL(validated, location).toString()
                 redirects++
                 continue
             }
@@ -271,33 +415,33 @@ object PodcastRssRepository {
                         "enclosure" -> if (inItem) {
                             val url = parser.getAttributeValue(null, "url").orEmpty().trim()
                             val type = parser.getAttributeValue(null, "type").orEmpty().lowercase()
-                            if (url.isNotBlank() && (type.isBlank() || type.startsWith("audio/") || looksLikeAudioUrl(url))) {
+                            if (isHttpOrHttps(url) && (type.isBlank() || type.startsWith("audio/") || looksLikeAudioUrl(url))) {
                                 itemAudioUrl = url
                             }
                         }
                         "media:content" -> if (inItem && itemAudioUrl.isBlank()) {
                             val url = parser.getAttributeValue(null, "url").orEmpty().trim()
                             val type = parser.getAttributeValue(null, "type").orEmpty().lowercase()
-                            if (url.isNotBlank() && (type.startsWith("audio/") || looksLikeAudioUrl(url))) {
+                            if (isHttpOrHttps(url) && (type.startsWith("audio/") || looksLikeAudioUrl(url))) {
                                 itemAudioUrl = url
                             }
                         }
                         "link" -> if (inItem && itemAudioUrl.isBlank()) {
                             val rel = parser.getAttributeValue(null, "rel").orEmpty().lowercase()
                             val href = parser.getAttributeValue(null, "href").orEmpty().trim()
-                            if (rel == "enclosure" && href.isNotBlank()) {
+                            if (rel == "enclosure" && isHttpOrHttps(href)) {
                                 itemAudioUrl = href
                             }
                         }
                         "itunes:image" -> {
                             val href = parser.getAttributeValue(null, "href").orEmpty().trim()
-                            if (href.isNotBlank()) {
+                            if (isHttpOrHttps(href)) {
                                 if (inItem) itemImageUrl = href else if (channelArt.isNullOrBlank()) channelArt = href
                             }
                         }
                         "media:thumbnail" -> {
                             val url = parser.getAttributeValue(null, "url").orEmpty().trim()
-                            if (url.isNotBlank()) {
+                            if (isHttpOrHttps(url)) {
                                 if (inItem && itemImageUrl.isNullOrBlank()) itemImageUrl = url
                                 else if (!inItem && channelArt.isNullOrBlank()) channelArt = url
                             }
@@ -312,7 +456,7 @@ object PodcastRssRepository {
                         }
                         "url" -> if (inChannelImage && channelArt.isNullOrBlank()) {
                             val text = readTagText(parser)
-                            if (text.isNotBlank()) channelArt = text
+                            if (isHttpOrHttps(text)) channelArt = text
                         }
                         "guid", "id" -> if (inItem && itemGuid.isBlank()) {
                             itemGuid = readTagText(parser)
@@ -467,11 +611,16 @@ object PodcastRssRepository {
 
     private fun writeToDisk(context: Context, feeds: List<RssPodcastFeed>) {
         val target = File(context.filesDir, STORE_FILE_NAME)
-        val tmp = File(context.filesDir, "$STORE_FILE_NAME.tmp")
-        tmp.writeText(json.encodeToString(feeds))
-        if (!tmp.renameTo(target)) {
-            target.writeText(tmp.readText())
-            tmp.delete()
+        val tmp = File(context.filesDir, "$STORE_FILE_NAME.${UUID.randomUUID()}.tmp")
+        try {
+            tmp.writeText(json.encodeToString(feeds))
+            if (!tmp.renameTo(target)) {
+                target.writeText(tmp.readText())
+            }
+        } finally {
+            if (tmp.exists()) {
+                tmp.delete()
+            }
         }
     }
 }

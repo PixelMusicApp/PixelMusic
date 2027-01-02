@@ -471,36 +471,7 @@ fun PodcastsScreen(
                 }
             ) {
                 val page = podcastsPage
-                if (isLoading && page == null) {
-                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        ContainedLoadingIndicator(modifier = Modifier.size(52.dp))
-                    }
-                } else if (error != null && page == null) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(24.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center
-                    ) {
-                        Text(
-                            text = error ?: "Unknown error",
-                            fontFamily = GoogleSansRounded,
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = colorScheme.error,
-                            textAlign = TextAlign.Center
-                        )
-                        Spacer(modifier = Modifier.height(16.dp))
-                        Button(
-                            onClick = { loadPodcasts(refresh = false) },
-                            shape = CircleShape
-                        ) {
-                            Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("Retry", fontFamily = GoogleSansRounded, fontWeight = FontWeight.Bold)
-                        }
-                    }
-                } else {
+                run {
                     LazyColumn(
                         state = listState,
                         modifier = Modifier.fillMaxSize(),
@@ -714,6 +685,48 @@ fun PodcastsScreen(
                                         retryLabel = "Add RSS Feed",
                                         modifier = Modifier.animateItem()
                                     )
+                                }
+                            }
+
+                            if (page == null && selectedTab != PodcastHubTab.RSS) {
+                                if (isLoading) {
+                                    item(key = "yt_podcasts_loading") {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(vertical = 48.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            ContainedLoadingIndicator(modifier = Modifier.size(48.dp))
+                                        }
+                                    }
+                                } else if (error != null) {
+                                    item(key = "yt_podcasts_error") {
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 24.dp, vertical = 32.dp),
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.Center
+                                        ) {
+                                            Text(
+                                                text = error ?: "Unknown error",
+                                                fontFamily = GoogleSansRounded,
+                                                style = MaterialTheme.typography.bodyLarge,
+                                                color = colorScheme.error,
+                                                textAlign = TextAlign.Center
+                                            )
+                                            Spacer(modifier = Modifier.height(16.dp))
+                                            Button(
+                                                onClick = { loadPodcasts(refresh = false) },
+                                                shape = CircleShape
+                                            ) {
+                                                Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                                                Spacer(modifier = Modifier.width(8.dp))
+                                                Text("Retry", fontFamily = GoogleSansRounded, fontWeight = FontWeight.Bold)
+                                            }
+                                        }
+                                    }
                                 }
                             }
 
