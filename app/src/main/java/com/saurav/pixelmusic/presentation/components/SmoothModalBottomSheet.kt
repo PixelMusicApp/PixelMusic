@@ -297,7 +297,7 @@ object BottomSheetSceneController {
     }
 }
 
-private class BottomSheetOverlayEntry(
+internal class BottomSheetOverlayEntry(
     val id: Int,
     val content: MutableState<@Composable () -> Unit>,
 )
@@ -779,9 +779,11 @@ fun SmoothModalBottomSheet(
         )
     }
 
-    // Hold entrance until the sheet is measured so translationY starts cleanly from below.
+    // Hold entrance until the sheet is measured and drawn once off-screen so Frame-1
+    // glyph/path rasterization never eats the start of the opening spring.
     LaunchedEffect(Unit) {
         snapshotFlow { sheetHeightPx }.first { it > 0f }
+        withFrameNanos { }
         if (!isDismissing && !isDragging) {
             if (!AppMotion.enabled) {
                 offset.snapTo(0f)
