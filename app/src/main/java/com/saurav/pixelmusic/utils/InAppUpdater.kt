@@ -370,23 +370,80 @@ object InAppUpdater {
         return android.os.Build.SUPPORTED_ABIS.firstOrNull() ?: "arm64-v8a"
     }
 
+    private fun sanitizeApkBasename(raw: String?): String? {
+        if (raw.isNullOrBlank()) return null
+        val base = File(raw.replace('\\', '/')).name.trim()
+        if (base.isBlank() || base == "." || base == ".." || base.contains("..")) return null
+        val cleaned = base.replace(Regex("[^A-Za-z0-9._-]"), "_")
+        return cleaned.takeIf { it.endsWith(".apk", ignoreCase = true) && it.length > 4 }
+    }
+
+    private fun resolveSafeApkFile(context: Context, fileName: String): File {
+        val dir = resolveDownloadDir(context)
+        val safeName = sanitizeApkBasename(fileName) ?: "PixelMusic-update.apk"
+        val candidate = File(dir, safeName)
+        val canonicalDir = dir.canonicalPath
+        val canonicalCandidate = candidate.canonicalPath
+        if (!canonicalCandidate.startsWith(canonicalDir + File.separator)) {
+            throw SecurityException("Refusing APK path outside download directory: $fileName")
+        }
+        return candidate
+    }
+
+    @Suppress("DEPRECATION")
+    private fun verifyApkSigningCertMatches(context: Context, apkFile: File): Boolean {
+        return runCatching {
+            val pm = context.packageManager
+            val installedDigests: Set<String>
+            val apkDigests: Set<String>
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
+                val installedInfo = pm.getPackageInfo(
+                    context.packageName,
+                    android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES
+                )
+                val apkInfo = pm.getPackageArchiveInfo(
+                    apkFile.absolutePath,
+                    android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES
+                ) ?: return false
+                if (apkInfo.packageName != context.packageName) return false
+                val installedSigs = installedInfo.signingInfo?.apkContentsSigners.orEmpty()
+                val apkSigs = apkInfo.signingInfo?.apkContentsSigners.orEmpty()
+                installedDigests = installedSigs.map { sha256Bytes(it.toByteArray()) }.toSet()
+                apkDigests = apkSigs.map { sha256Bytes(it.toByteArray()) }.toSet()
+            } else {
+                val installedInfo = pm.getPackageInfo(
+                    context.packageName,
+                    android.content.pm.PackageManager.GET_SIGNATURES
+                )
+                val apkInfo = pm.getPackageArchiveInfo(
+                    apkFile.absolutePath,
+                    android.content.pm.PackageManager.GET_SIGNATURES
+                ) ?: return false
+                if (apkInfo.packageName != context.packageName) return false
+                installedDigests = installedInfo.signatures.orEmpty().map { sha256Bytes(it.toByteArray()) }.toSet()
+                apkDigests = apkInfo.signatures.orEmpty().map { sha256Bytes(it.toByteArray()) }.toSet()
+            }
+            installedDigests.isNotEmpty() && apkDigests.isNotEmpty() && installedDigests == apkDigests
+        }.getOrDefault(false)
+    }
+
+    private fun sha256Bytes(bytes: ByteArray): String {
+        val digest = java.security.MessageDigest.getInstance("SHA-256").digest(bytes)
+        return digest.joinToString("") { "%02x".format(it) }
+    }
+
     fun resolveApkFileName(
         downloadUrl: String?,
         versionName: String,
         assetName: String? = null
     ): String {
-        if (!assetName.isNullOrBlank() && assetName.endsWith(".apk", ignoreCase = true)) {
-            return assetName
-        }
+        sanitizeApkBasename(assetName)?.let { return it }
         val fromUrl = downloadUrl
             ?.substringBefore("?")
             ?.substringAfterLast("/")
-            ?.takeIf { it.endsWith(".apk", ignoreCase = true) }
-        if (!fromUrl.isNullOrBlank()) {
-            return fromUrl
-        }
-        val arch = getDeviceArchitecture()
-        val cleanVer = versionName.ifBlank { "latest" }
+        sanitizeApkBasename(fromUrl)?.let { return it }
+        val arch = getDeviceArchitecture().replace(Regex("[^A-Za-z0-9._-]"), "_")
+        val cleanVer = versionName.ifBlank { "latest" }.replace(Regex("[^A-Za-z0-9._-]"), "_")
         return "PixelMusic-$arch-$cleanVer.apk"
     }
 
@@ -740,8 +797,9 @@ object InAppUpdater {
         apkName: String? = null,
         changelog: String? = null
     ) {
-        if (url.isBlank()) {
-            downloadState.value = GlobalDownloadState.Error("Invalid download URL")
+        val parsedUri = runCatching { android.net.Uri.parse(url.trim()) }.getOrNull()
+        if (url.isBlank() || parsedUri == null || !parsedUri.scheme.equals("https", ignoreCase = true) || parsedUri.host.isNullOrBlank()) {
+            downloadState.value = GlobalDownloadState.Error("Update URL must use HTTPS")
             return
         }
         if (downloadJob?.isActive == true) return
@@ -761,9 +819,17 @@ object InAppUpdater {
         if (!apkName.isNullOrBlank()) currentApkDisplayName = apkName
         if (!changelog.isNullOrBlank()) currentChangelog = changelog
         currentFileName = resolveApkFileName(url, versionName, apkName)
-        val file = File(resolveDownloadDir(context), currentFileName!!)
+        val file = resolveSafeApkFile(context, currentFileName!!)
 
         fun finishDownload() {
+            if (!verifyApkSigningCertMatches(appContext!!, file)) {
+                if (file.exists()) file.delete()
+                downloadedBytes = 0L
+                totalBytes = 0L
+                resetChunkTracking()
+                downloadState.value = GlobalDownloadState.Error("Update APK signature verification failed")
+                return
+            }
             downloadState.value = GlobalDownloadState.Finished(file, versionName)
             
             try {
@@ -1216,8 +1282,9 @@ object InAppUpdater {
     fun cancelDownload(context: Context) {
         downloadJob?.cancel()
         currentFileName?.let {
-            val file = File(resolveDownloadDir(context), it)
-            if (file.exists()) file.delete()
+            runCatching { resolveSafeApkFile(context, it) }.getOrNull()?.let { file ->
+                if (file.exists()) file.delete()
+            }
         }
         downloadedBytes = 0L
         totalBytes = 0L
@@ -1230,8 +1297,9 @@ object InAppUpdater {
 
     fun deleteApk(context: Context) {
         currentFileName?.let {
-            val file = File(resolveDownloadDir(context), it)
-            if (file.exists()) file.delete()
+            runCatching { resolveSafeApkFile(context, it) }.getOrNull()?.let { file ->
+                if (file.exists()) file.delete()
+            }
         }
         downloadedBytes = 0L
         totalBytes = 0L
@@ -1242,6 +1310,16 @@ object InAppUpdater {
     fun installApk(context: Context, file: File) {
         if (file.exists()) {
             try {
+                if (!verifyApkSigningCertMatches(context, file)) {
+                    file.delete()
+                    downloadState.value = GlobalDownloadState.Error("Update APK signature verification failed")
+                    com.saurav.pixelmusic.presentation.components.PixelToast.makeText(
+                        context,
+                        "Update APK signature does not match installed app",
+                        android.widget.Toast.LENGTH_LONG
+                    ).show()
+                    return
+                }
                 if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
                     if (!context.packageManager.canRequestPackageInstalls()) {
                         com.saurav.pixelmusic.presentation.components.PixelToast.makeText(

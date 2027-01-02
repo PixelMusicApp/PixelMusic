@@ -124,9 +124,22 @@ class TelegramNativeLoader @Inject constructor(
 
         val downloadUrl = abiObj.optString("download_url", "")
             .ifBlank { "$WORKER_BASE_URL/tdlib/download?abi=$abi" }
-        val expectedGzSha = abiObj.optString("gz_sha256", "")
+        val parsedDownloadUri = runCatching { android.net.Uri.parse(downloadUrl) }.getOrNull()
+        val downloadHost = parsedDownloadUri?.host?.lowercase()
+        if (parsedDownloadUri == null ||
+            !parsedDownloadUri.scheme.equals("https", ignoreCase = true) ||
+            downloadHost.isNullOrBlank() ||
+            downloadHost !in ALLOWED_DOWNLOAD_HOSTS
+        ) {
+            throw SecurityException("Untrusted TDLib download URL: $downloadUrl")
+        }
+        val expectedGzSha = abiObj.optString("gz_sha256", "").trim()
+        if (expectedGzSha.length != 64 || !expectedGzSha.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }) {
+            throw SecurityException("TDLib manifest missing valid archive SHA-256 digest")
+        }
         val expectedGzSize = abiObj.optLong("gz_size", 0L)
         val libsMeta = abiObj.optJSONObject("libs")
+            ?: throw SecurityException("TDLib manifest missing per-library checksums")
 
         val tempGz = File(context.cacheDir, "tdlib_${abi}_download.tar.gz")
         val targetDir = abiDir(abi)
@@ -172,27 +185,26 @@ class TelegramNativeLoader @Inject constructor(
 
             _downloadState.value = TdlibDownloadState.VerifyingAndExtracting
 
-            if (expectedGzSha.isNotBlank()) {
-                val actualGzSha = digest.digest().toHexString()
-                if (!actualGzSha.equals(expectedGzSha, ignoreCase = true)) {
-                    throw SecurityException("TDLib archive checksum mismatch")
-                }
+            val actualGzSha = digest.digest().toHexString()
+            if (!actualGzSha.equals(expectedGzSha, ignoreCase = true)) {
+                throw SecurityException("TDLib archive checksum mismatch")
             }
 
             extractTarGz(tempGz, stagingDir)
 
-            // Verify each extracted .so and mark read-only (required on Android 14+ dynamic code loading)
+            // Verify each extracted .so (fail closed if checksum missing) and mark read-only
             for (libName in LOAD_ORDER) {
                 val outFile = File(stagingDir, libName)
                 if (!outFile.isFile || outFile.length() < 1024L) {
                     throw IllegalStateException("Missing extracted library: $libName")
                 }
-                val expectedFileSha = libsMeta?.optJSONObject(libName)?.optString("sha256", "")
-                if (!expectedFileSha.isNullOrBlank()) {
-                    val actualSha = sha256OfFile(outFile)
-                    if (!actualSha.equals(expectedFileSha, ignoreCase = true)) {
-                        throw SecurityException("Checksum mismatch for $libName")
-                    }
+                val expectedFileSha = libsMeta.optJSONObject(libName)?.optString("sha256", "")?.trim().orEmpty()
+                if (expectedFileSha.length != 64 || !expectedFileSha.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }) {
+                    throw SecurityException("Missing valid SHA-256 checksum for $libName")
+                }
+                val actualSha = sha256OfFile(outFile)
+                if (!actualSha.equals(expectedFileSha, ignoreCase = true)) {
+                    throw SecurityException("Checksum mismatch for $libName")
                 }
                 outFile.setWritable(false, false)
                 outFile.setReadable(true, false)
@@ -326,6 +338,12 @@ class TelegramNativeLoader @Inject constructor(
         private const val TAG = "TelegramNativeLoader"
         private const val WORKER_BASE_URL = "https://pixelmusic-updater.atappu805.workers.dev"
         private const val MANIFEST_URL = "$WORKER_BASE_URL/tdlib/manifest"
+        private val ALLOWED_DOWNLOAD_HOSTS = setOf(
+            "pixelmusic-updater.atappu805.workers.dev",
+            "github.com",
+            "objects.githubusercontent.com",
+            "release-assets.githubusercontent.com"
+        )
         private val LOAD_ORDER = listOf("libc++_shared.so", "libcryptox.so", "libsslx.so", "libtdjni.so")
     }
 }
