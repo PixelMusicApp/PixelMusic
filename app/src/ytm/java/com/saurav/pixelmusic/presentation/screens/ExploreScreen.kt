@@ -428,17 +428,6 @@ fun ExploreScreen(
     val scope = rememberCoroutineScope()
     val exploreCacheWindow = remember { LazyLayoutCacheWindow(ahead = 400.dp, behind = 300.dp) }
     val listState = rememberLazyListState(cacheWindow = exploreCacheWindow)
-    val isScrolled by remember {
-        derivedStateOf {
-            listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0
-        }
-    }
-
-    val exploreTitleAlphaState = animateFloatAsState(
-        targetValue = if (isScrolled) 0f else 1f,
-        animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing),
-        label = "exploreTitleAlpha"
-    )
 
     LaunchedEffect(listState) {
         snapshotFlow {
@@ -1027,93 +1016,22 @@ fun ExploreScreen(
             colorScheme.background
         }
 
-        // Top progressive blur backdrop fades in once scrolled past the full-bleed hero
+        // Isolated composable scope so starting a scroll from the top only recomposes the
+        // top header overlay instead of the entire 4,400-line ExploreScreen.
         val hasHeroAtTop = uiState.selectedFilter != "Charts" && heroHistorySongs.isNotEmpty()
-        ProgressiveHeaderBackdrop(
+        ExploreTopBarOverlay(
+            listState = listState,
+            hasHeroAtTop = hasHeroAtTop,
             scrimColor = if (isCustomBackground) colorScheme.background.copy(alpha = 0.35f) else scrimTopColor,
             glassState = exploreGlassState,
-            modifier = Modifier
-                .fillMaxWidth()
-                .align(Alignment.TopCenter)
-                .height(statusBarHeight + 76.dp)
-                .graphicsLayer {
-                    alpha = if (hasHeroAtTop) (1f - exploreTitleAlphaState.value).coerceIn(0f, 1f) else 1f
-                }
+            statusBarHeight = statusBarHeight,
+            userAvatar = userLocalAvatar,
+            displayName = userProfile.effectiveDisplayName(ytUsername, "Guest"),
+            avatarCacheKey = userProfile.updatedAt,
+            onScrollToTop = { scope.launch { listState.animateScrollToItem(0) } },
+            onOpenSettings = { navController.navigateSafely(Screen.Settings.route) },
+            modifier = Modifier.align(Alignment.TopCenter)
         )
-
-        // Top bar with Explore text pill on the left and Settings button on the right
-        // Both vanish when scrolling (exploreTitleAlpha fades out)
-        val isDarkHeaderTheme = com.saurav.pixelmusic.ui.theme.LocalPixelMusicDarkTheme.current
-        val headerPillColor = if (isDarkHeaderTheme) {
-            androidx.compose.ui.graphics.lerp(
-                MaterialTheme.colorScheme.surfaceContainer,
-                MaterialTheme.colorScheme.primaryContainer,
-                0.22f
-            ).copy(alpha = 0.90f)
-        } else {
-            androidx.compose.ui.graphics.lerp(
-                MaterialTheme.colorScheme.surfaceContainerLowest,
-                MaterialTheme.colorScheme.primaryContainer,
-                0.22f
-            ).copy(alpha = 0.90f)
-        }
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 20.dp, end = 20.dp, top = statusBarHeight + 14.dp)
-                .graphicsLayer { alpha = exploreTitleAlphaState.value },
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Surface(
-                onClick = {
-                    if (exploreTitleAlphaState.value > 0.05f) {
-                        scope.launch {
-                            listState.animateScrollToItem(0)
-                        }
-                    }
-                },
-                shape = CircleShape,
-                color = headerPillColor,
-                modifier = Modifier.height(48.dp)
-            ) {
-                Box(
-                    modifier = Modifier.padding(horizontal = 18.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = "Explore",
-                        fontFamily = GoogleSansRounded,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = MaterialTheme.colorScheme.primary,
-                        fontSize = 28.sp,
-                        letterSpacing = 0.5.sp
-                    )
-                }
-            }
-
-            val exploreAvatarName = userProfile.effectiveDisplayName(ytUsername, "Guest")
-            Surface(
-                onClick = {
-                    if (exploreTitleAlphaState.value > 0.05f) {
-                        navController.navigateSafely(Screen.Settings.route)
-                    }
-                },
-                shape = CircleShape,
-                color = headerPillColor,
-                modifier = Modifier.size(48.dp)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    com.saurav.pixelmusic.presentation.components.ProfileAvatar(
-                        avatarSpec = userLocalAvatar,
-                        displayName = exploreAvatarName,
-                        size = 40.dp,
-                        cacheKey = userProfile.updatedAt,
-                        fallbackInitial = "G"
-                    )
-                }
-            }
-        }
 
         if (showSongInfoBottomSheet && selectedSongForInfo != null) {
             val song = selectedSongForInfo!!
@@ -1190,6 +1108,115 @@ fun ExploreScreen(
                 bottomBarHeight = systemNavBarInset,
                 playerViewModel = playerViewModel
             )
+        }
+    }
+}
+
+@Composable
+private fun ExploreTopBarOverlay(
+    listState: androidx.compose.foundation.lazy.LazyListState,
+    hasHeroAtTop: Boolean,
+    scrimColor: Color,
+    glassState: com.saurav.pixelmusic.ui.blur.GlassState,
+    statusBarHeight: Dp,
+    userAvatar: String,
+    displayName: String,
+    avatarCacheKey: Long,
+    onScrollToTop: () -> Unit,
+    onOpenSettings: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val isScrolled by remember(listState) {
+        derivedStateOf {
+            listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0
+        }
+    }
+    val exploreTitleAlphaState = animateFloatAsState(
+        targetValue = if (isScrolled) 0f else 1f,
+        animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing),
+        label = "exploreTitleAlpha"
+    )
+    val isDarkHeaderTheme = com.saurav.pixelmusic.ui.theme.LocalPixelMusicDarkTheme.current
+    val headerPillColor = if (isDarkHeaderTheme) {
+        androidx.compose.ui.graphics.lerp(
+            MaterialTheme.colorScheme.surfaceContainer,
+            MaterialTheme.colorScheme.primaryContainer,
+            0.22f
+        ).copy(alpha = 0.90f)
+    } else {
+        androidx.compose.ui.graphics.lerp(
+            MaterialTheme.colorScheme.surfaceContainerLowest,
+            MaterialTheme.colorScheme.primaryContainer,
+            0.22f
+        ).copy(alpha = 0.90f)
+    }
+
+    Box(modifier = modifier.fillMaxWidth()) {
+        ProgressiveHeaderBackdrop(
+            scrimColor = scrimColor,
+            glassState = glassState,
+            modifier = Modifier
+                .fillMaxWidth()
+                .align(Alignment.TopCenter)
+                .height(statusBarHeight + 76.dp)
+                .graphicsLayer {
+                    alpha = if (hasHeroAtTop) (1f - exploreTitleAlphaState.value).coerceIn(0f, 1f) else 1f
+                }
+        )
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 20.dp, end = 20.dp, top = statusBarHeight + 14.dp)
+                .graphicsLayer { alpha = exploreTitleAlphaState.value },
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Surface(
+                onClick = {
+                    if (exploreTitleAlphaState.value > 0.05f) {
+                        onScrollToTop()
+                    }
+                },
+                shape = CircleShape,
+                color = headerPillColor,
+                modifier = Modifier.height(48.dp)
+            ) {
+                Box(
+                    modifier = Modifier.padding(horizontal = 18.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "Explore",
+                        fontFamily = GoogleSansRounded,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontSize = 28.sp,
+                        letterSpacing = 0.5.sp
+                    )
+                }
+            }
+
+            Surface(
+                onClick = {
+                    if (exploreTitleAlphaState.value > 0.05f) {
+                        onOpenSettings()
+                    }
+                },
+                shape = CircleShape,
+                color = headerPillColor,
+                modifier = Modifier.size(48.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    com.saurav.pixelmusic.presentation.components.ProfileAvatar(
+                        avatarSpec = userAvatar,
+                        displayName = displayName,
+                        size = 40.dp,
+                        cacheKey = avatarCacheKey,
+                        fallbackInitial = "G"
+                    )
+                }
+            }
         }
     }
 }

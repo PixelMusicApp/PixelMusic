@@ -77,10 +77,12 @@ fun NavController.navigateToTopLevelSafely(route: String): Boolean {
 
     val startDestinationId = runCatching { graph.startDestinationId }.getOrNull() ?: return false
     val targetNodeId = runCatching { graph.findNode(route)?.id }.getOrNull()
+    val fromMainRoot = isMainRootRoute(currentRoute)
 
-    // When returning to the graph's start destination (e.g. from Settings or any detail screen),
-    // pop everything stacked above it instead of saving/restoring stale nested back stacks.
-    if (targetNodeId != null && targetNodeId == startDestinationId) {
+    // When returning to the start destination from a non-root detail screen (e.g. Settings),
+    // pop the detail stack without saving it. When switching between main tabs, save & restore
+    // state so Explore/Library/Search keep their ViewModels and LazyListState without rebuilding.
+    if (targetNodeId != null && targetNodeId == startDestinationId && !fromMainRoot) {
         if (popBackStack(startDestinationId, inclusive = false)) {
             return true
         }
@@ -89,10 +91,10 @@ fun NavController.navigateToTopLevelSafely(route: String): Boolean {
     navigate(route) {
         popUpTo(startDestinationId) {
             inclusive = false
-            saveState = false
+            saveState = fromMainRoot
         }
         launchSingleTop = true
-        restoreState = false
+        restoreState = true
     }
     return true
 }

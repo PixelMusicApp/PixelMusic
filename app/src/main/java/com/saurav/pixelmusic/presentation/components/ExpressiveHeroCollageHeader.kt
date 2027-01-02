@@ -139,6 +139,8 @@ fun ExpressiveHeroCollageHeader(
     headerHeight: Dp = 420.dp,
     parallaxOffset: Float = 0f,
     collageAlpha: Float = 1f,
+    parallaxOffsetProvider: (() -> Float)? = null,
+    collageAlphaProvider: (() -> Float)? = null,
     showCollage: Boolean = true,
     isLandscapeFullHeight: Boolean = false,
     bottomContentPadding: Dp = 18.dp,
@@ -278,7 +280,8 @@ fun ExpressiveHeroCollageHeader(
                     lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
                         while (true) {
                             delay(HeroAdvanceMillis)
-                            if (collageAlpha < 0.25f) continue
+                            val currentAlpha = collageAlphaProvider?.invoke() ?: collageAlpha
+                            if (currentAlpha < 0.25f) continue
                             pagerState.animateScrollToPage(
                                 page = pagerState.currentPage + 1,
                                 animationSpec = tween(HeroSlideMillis, easing = HeroSlideEasing)
@@ -288,11 +291,12 @@ fun ExpressiveHeroCollageHeader(
                 }
 
                 LaunchedEffect(pagerState.currentPage, heroArtUrls) {
+                    delay(650L)
                     val nextUrl = heroArtUrls[(pagerState.currentPage + 1).mod(heroArtUrls.size)]
                     if (nextUrl.isNotBlank()) {
                         val request = ImageRequest.Builder(context)
                             .data(nextUrl)
-                            .size(1200)
+                            .size(720)
                             .build()
                         context.imageLoader.enqueue(request)
                     }
@@ -318,8 +322,8 @@ fun ExpressiveHeroCollageHeader(
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
-                        translationY = parallaxOffset
-                        alpha = collageAlpha * 0.92f
+                        translationY = parallaxOffsetProvider?.invoke() ?: parallaxOffset
+                        alpha = (collageAlphaProvider?.invoke() ?: collageAlpha) * 0.92f
                     }
             ) { page ->
                 val artUrl = heroArtUrls[page.mod(heroArtUrls.size)]
@@ -344,8 +348,8 @@ fun ExpressiveHeroCollageHeader(
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
-                        translationY = parallaxOffset
-                        alpha = collageAlpha * 0.35f
+                        translationY = parallaxOffsetProvider?.invoke() ?: parallaxOffset
+                        alpha = (collageAlphaProvider?.invoke() ?: collageAlpha) * 0.35f
                     },
                 contentAlignment = Alignment.Center
             ) {

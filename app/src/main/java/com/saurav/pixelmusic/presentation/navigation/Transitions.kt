@@ -16,53 +16,53 @@ import com.saurav.pixelmusic.ui.motion.tween
 val SmoothZoomOutEasing = CubicBezierEasing(0.32f, 0.0f, 0.2f, 1.0f)
 val SmoothZoomInEasing = CubicBezierEasing(0.22f, 0.68f, 0.18f, 1.0f)
 
-// Total transition duration (staggered two-phase zoom choreography)
-const val TRANSITION_DURATION = 520
+// Total transition duration (crisp two-phase zoom choreography with minimal dual-screen overlap)
+const val TRANSITION_DURATION = 320
 
-// Forward Push: Stage 2 — Incoming screen zooms in (0.80f -> 1.0f) after previous screen starts zooming out
+// Forward Push: Incoming screen scales in (0.92f -> 1.0f) smoothly after a brief lead-in
 fun enterTransition(): EnterTransition {
     if (!AppMotion.enabled) return EnterTransition.None
     return scaleIn(
-        animationSpec = MotionGroup.PAGES.tween(durationMillis = 390, delayMillis = 130, easing = SmoothZoomInEasing),
-        initialScale = 0.80f,
+        animationSpec = MotionGroup.PAGES.tween(durationMillis = 280, delayMillis = 40, easing = SmoothZoomInEasing),
+        initialScale = 0.92f,
         transformOrigin = TransformOrigin(0.5f, 0.5f)
     ) + fadeIn(
-        animationSpec = MotionGroup.FADES.tween(durationMillis = 330, delayMillis = 130, easing = SmoothZoomInEasing)
+        animationSpec = MotionGroup.FADES.tween(durationMillis = 220, delayMillis = 40, easing = SmoothZoomInEasing)
     )
 }
 
-// Forward Push: Stage 1 — Previous screen zooms out (1.0f -> 0.80f) with blur and fades out
+// Forward Push: Previous screen recedes (1.0f -> 0.92f) and fades out
 fun exitTransition(): ExitTransition {
     if (!AppMotion.enabled) return ExitTransition.None
     return scaleOut(
-        animationSpec = MotionGroup.PAGES.tween(durationMillis = 360, easing = SmoothZoomOutEasing),
-        targetScale = 0.80f,
+        animationSpec = MotionGroup.PAGES.tween(durationMillis = 240, easing = SmoothZoomOutEasing),
+        targetScale = 0.92f,
         transformOrigin = TransformOrigin(0.5f, 0.5f)
     ) + fadeOut(
-        animationSpec = MotionGroup.FADES.tween(durationMillis = 300, delayMillis = 60, easing = SmoothZoomOutEasing)
+        animationSpec = MotionGroup.FADES.tween(durationMillis = 200, delayMillis = 20, easing = SmoothZoomOutEasing)
     )
 }
 
-// Backward Pop: Stage 2 — Previous screen zooms back in (0.80f -> 1.0f) as blur clears
+// Backward Pop: Previous screen scales back in (0.92f -> 1.0f)
 fun popEnterTransition(): EnterTransition {
     if (!AppMotion.enabled) return EnterTransition.None
     return scaleIn(
-        animationSpec = MotionGroup.PAGES.tween(durationMillis = 380, delayMillis = 120, easing = SmoothZoomInEasing),
-        initialScale = 0.80f,
+        animationSpec = MotionGroup.PAGES.tween(durationMillis = 260, delayMillis = 30, easing = SmoothZoomInEasing),
+        initialScale = 0.92f,
         transformOrigin = TransformOrigin(0.5f, 0.5f)
     ) + fadeIn(
-        animationSpec = MotionGroup.FADES.tween(durationMillis = 320, delayMillis = 120, easing = SmoothZoomInEasing)
+        animationSpec = MotionGroup.FADES.tween(durationMillis = 210, delayMillis = 30, easing = SmoothZoomInEasing)
     )
 }
 
-// Backward Pop: Stage 1 — Current top screen zooms out (1.0f -> 0.80f) and fades away
+// Backward Pop: Current top screen recedes (1.0f -> 0.92f) and fades away
 fun popExitTransition(): ExitTransition {
     if (!AppMotion.enabled) return ExitTransition.None
     return scaleOut(
-        animationSpec = MotionGroup.PAGES.tween(durationMillis = 340, easing = SmoothZoomOutEasing),
-        targetScale = 0.80f,
+        animationSpec = MotionGroup.PAGES.tween(durationMillis = 220, easing = SmoothZoomOutEasing),
+        targetScale = 0.92f,
         transformOrigin = TransformOrigin(0.5f, 0.5f)
     ) + fadeOut(
-        animationSpec = MotionGroup.FADES.tween(durationMillis = 280, easing = SmoothZoomOutEasing)
+        animationSpec = MotionGroup.FADES.tween(durationMillis = 180, easing = SmoothZoomOutEasing)
     )
 }

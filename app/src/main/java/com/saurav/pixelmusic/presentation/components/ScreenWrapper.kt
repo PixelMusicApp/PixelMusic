@@ -2,7 +2,6 @@ package com.saurav.pixelmusic.presentation.components
 
 import androidx.annotation.OptIn
 import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -73,24 +72,14 @@ fun ScreenWrapper(
         animationSpec = tween(durationMillis = 420, easing = depthEasing),
         label = "dimAlpha"
     )
-    val isTransitioning = visibleEntries.size > 1
-    val shouldRoundCorners = shouldRunDepthEffects && (isUnderneath || isTransitioning)
-    val cornerRadiusState = animateDpAsState(
-        targetValue = if (shouldRoundCorners) 32.dp else 0.dp,
-        animationSpec = tween(
-            durationMillis = if (shouldRoundCorners) 90 else 260,
-            easing = depthEasing
-        ),
-        label = "recedeCornerRadius"
-    )
+    val shouldClipReceding = shouldRunDepthEffects && isUnderneath
 
     Box(
         modifier = modifier
             .fillMaxSize()
             .graphicsLayer {
-                val radius = cornerRadiusState.value
-                if (radius > 0.5.dp) {
-                    shape = RoundedCornerShape(radius)
+                if (shouldClipReceding) {
+                    shape = RecedingScreenCornerShape
                     clip = true
                 } else {
                     clip = false
@@ -112,3 +101,5 @@ fun ScreenWrapper(
         )
     }
 }
+
+private val RecedingScreenCornerShape = RoundedCornerShape(32.dp)

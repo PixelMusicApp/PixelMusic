@@ -45,11 +45,11 @@ private fun getCachedBlurEffect(
     radius: Float,
     isHorizontal: Boolean
 ): androidx.compose.ui.graphics.RenderEffect? {
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE || radius <= 0.5f) return null
-    val bucket = (radius * 2f).toInt().coerceIn(1, 100)
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE || radius <= 1.0f) return null
+    val bucket = (radius / 1.5f).toInt().coerceIn(1, 20)
     val key = if (isHorizontal) bucket else -bucket
     return cache.getOrPut(key) {
-        val r = bucket / 2f
+        val r = bucket * 1.5f
         val blurX = if (isHorizontal) r else 0.1f
         val blurY = if (isHorizontal) 0.1f else r
         RenderEffect.createBlurEffect(blurX, blurY, Shader.TileMode.DECAL).asComposeRenderEffect()
@@ -140,12 +140,14 @@ fun Modifier.scrollMotionBlur(
 
     LaunchedEffect(lazyListState) {
         snapshotFlow {
-            Pair(lazyListState.firstVisibleItemIndex, lazyListState.firstVisibleItemScrollOffset)
-        }.collectLatest { (currentIndex, currentOffset) ->
+            (lazyListState.firstVisibleItemIndex.toLong() shl 32) or
+                (lazyListState.firstVisibleItemScrollOffset.toLong() and 0xffffffffL)
+        }.collectLatest { packed ->
+            val currentIndex = (packed ushr 32).toInt()
+            val currentOffset = packed.toInt()
             val currentTime = System.currentTimeMillis()
             val timeDelta = (currentTime - previousTime).coerceAtLeast(1)
 
-            // Approximate scroll distance using item index and offset
             val positionDelta = if (currentIndex == previousIndex) {
                 abs(currentOffset - previousOffset)
             } else {
@@ -157,7 +159,6 @@ fun Modifier.scrollMotionBlur(
             previousTime = currentTime
 
             if (positionDelta > 0 && timeDelta in 1..250) {
-                // Velocity in pixels per second
                 val velocity = (positionDelta.toFloat() / timeDelta) * 1000f
 
                 if (velocity > velocityThreshold) {
@@ -167,10 +168,12 @@ fun Modifier.scrollMotionBlur(
                 }
             }
 
-            blurRadius.animateTo(
-                targetValue = 0f,
-                animationSpec = tween(durationMillis = 150, easing = LinearEasing)
-            )
+            if (blurRadius.value > 0f) {
+                blurRadius.animateTo(
+                    targetValue = 0f,
+                    animationSpec = tween(durationMillis = 150, easing = LinearEasing)
+                )
+            }
         }
     }
 

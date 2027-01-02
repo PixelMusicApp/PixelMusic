@@ -120,7 +120,7 @@ fun QuickPicksAllScreen(
     val isLoading by quickPicksViewModel.isLoading.collectAsStateWithLifecycle()
     val selectedCategory by quickPicksViewModel.selectedCategory.collectAsStateWithLifecycle()
     val categories by quickPicksViewModel.categories.collectAsStateWithLifecycle()
-    val isMotionBlurEnabled by playerViewModel.userPreferencesRepository.uiMotionBlurEnabledFlow.collectAsStateWithLifecycle(initialValue = true)
+    val isMotionBlurEnabled by playerViewModel.userPreferencesRepository.uiMotionBlurEnabledFlow.collectAsStateWithLifecycle(initialValue = false)
     val listState = rememberLazyListState()
 
     val currentSongId by remember(playerViewModel.stablePlayerState) {
@@ -131,7 +131,6 @@ fun QuickPicksAllScreen(
     }.collectAsStateWithLifecycle(initialValue = false)
     val favoriteSongIds by playerViewModel.favoriteSongIds.collectAsStateWithLifecycle()
     val selectedSongForInfo by playerViewModel.selectedSongForInfo.collectAsStateWithLifecycle()
-    val playlistUiState by playlistViewModel.uiState.collectAsStateWithLifecycle()
     var showSongInfoBottomSheet by remember { mutableStateOf(false) }
     var showPlaylistBottomSheet by remember { mutableStateOf(false) }
     var playlistSheetSongs by remember { mutableStateOf<List<Song>>(emptyList()) }
@@ -164,14 +163,14 @@ fun QuickPicksAllScreen(
             .background(backgroundBrush)
     ) {
         val quickPicksGlassState = rememberGlassState()
-        val qpHeaderContent: @Composable (Dp, Float, Float) -> Unit = { headerH, pOffset, cAlpha ->
+        val qpHeaderContent: @Composable (Dp, () -> Float, () -> Float) -> Unit = { headerH, pOffsetProvider, cAlphaProvider ->
             ExpressiveHeroCollageHeader(
                 title = "Quick Picks",
                 subtitle = subtitleText,
                 songs = songs,
                 headerHeight = headerH,
-                parallaxOffset = pOffset,
-                collageAlpha = cAlpha,
+                parallaxOffsetProvider = pOffsetProvider,
+                collageAlphaProvider = cAlphaProvider,
                 trailingAction = {
                     IconButton(
                         onClick = { quickPicksViewModel.refresh() },
@@ -265,19 +264,18 @@ fun QuickPicksAllScreen(
                 verticalArrangement = Arrangement.spacedBy(com.saurav.pixelmusic.presentation.components.ExpressiveGroupedCardSpacing)
             ) {
                 if (!isLandscape) {
-                    // Expressive Hero Collage Header
+                    // Expressive Hero Collage Header (draw-phase parallax & alpha to avoid per-pixel recomposition)
                     item(key = "qp_header") {
-                        val parallaxOffset by remember {
-                            derivedStateOf {
+                        qpHeaderContent(
+                            420.dp,
+                            {
                                 if (listState.firstVisibleItemIndex == 0) listState.firstVisibleItemScrollOffset * 0.45f else 0f
+                            },
+                            {
+                                if (listState.firstVisibleItemIndex > 0) 0f
+                                else (1f - (listState.firstVisibleItemScrollOffset / 520f)).coerceIn(0f, 1f)
                             }
-                        }
-                        val collageAlpha by remember {
-                            derivedStateOf {
-                                (1f - (listState.firstVisibleItemScrollOffset / 520f)).coerceIn(0f, 1f)
-                            }
-                        }
-                        qpHeaderContent(420.dp, parallaxOffset, collageAlpha)
+                        )
                     }
                 }
 
@@ -402,10 +400,8 @@ fun QuickPicksAllScreen(
         }
         }
 
-        ProgressiveStatusBarHeaderBackdrop(
-            extraHeight = 64.dp,
-            alpha = com.saurav.pixelmusic.presentation.components.rememberHeroTopScrimAlpha(listState, heroHeight = 420.dp),
-            scrimColor = MaterialTheme.colorScheme.surface,
+        QuickPicksTopScrim(
+            listState = listState,
             glassState = quickPicksGlassState,
             modifier = Modifier.align(Alignment.TopCenter)
         )
@@ -504,6 +500,7 @@ fun QuickPicksAllScreen(
         }
 
         if (showPlaylistBottomSheet && selectedSongForInfo != null) {
+            val playlistUiState by playlistViewModel.uiState.collectAsStateWithLifecycle()
             PlaylistBottomSheet(
                 playlistUiState = playlistUiState,
                 songs = playlistSheetSongs,
@@ -513,6 +510,21 @@ fun QuickPicksAllScreen(
             )
         }
     }
+}
+
+@Composable
+private fun QuickPicksTopScrim(
+    listState: androidx.compose.foundation.lazy.LazyListState,
+    glassState: com.saurav.pixelmusic.ui.blur.GlassState,
+    modifier: Modifier = Modifier
+) {
+    ProgressiveStatusBarHeaderBackdrop(
+        extraHeight = 64.dp,
+        alpha = com.saurav.pixelmusic.presentation.components.rememberHeroTopScrimAlpha(listState, heroHeight = 420.dp),
+        scrimColor = MaterialTheme.colorScheme.surface,
+        glassState = glassState,
+        modifier = modifier
+    )
 }
 
 @Composable
