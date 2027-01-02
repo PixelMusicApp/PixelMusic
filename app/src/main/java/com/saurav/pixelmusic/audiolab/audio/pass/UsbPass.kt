@@ -117,7 +117,12 @@ internal class UsbPass private constructor(
                 connection.close()
                 throw PassFailure(error.message ?: "the dac wouldn't start", error)
             }
-            val plan = plans[PassNative.usbChosen(handle)]
+            val chosenIndex = PassNative.usbChosen(handle)
+            val plan = plans.getOrNull(chosenIndex) ?: run {
+                PassNative.usbClose(handle)
+                connection.close()
+                throw PassFailure("the dac returned an invalid plan index ($chosenIndex)")
+            }
             val name = device.productName?.trim()?.takeIf { it.isNotEmpty() } ?: "USB DAC"
             val pass = UsbPass(connection, handle, device.deviceId, name, plan, dac.volume, rememberedDb)
             if (pass.volume == null && !allowFixedVolume) {

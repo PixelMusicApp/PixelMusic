@@ -526,9 +526,14 @@ class AudioLabStore @Inject constructor(
         if (hrtfRequested) return
         hrtfRequested = true
         scope.launch {
-            runCatching {
+            val loadedOk = runCatching {
                 StageNative.loaded && StageNative.loadHrtf(context.assets.open("stage_hrtf.bin").use { it.readBytes() })
-            }.onFailure { Timber.tag("AudioLab").w(it, "Couldn't load the 3D Sims ear responses") }
+            }.onFailure {
+                Timber.tag("AudioLab").w(it, "Couldn't load the 3D Sims ear responses")
+            }.getOrDefault(false)
+            if (!loadedOk) {
+                hrtfRequested = false
+            }
         }
     }
 

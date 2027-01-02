@@ -105,7 +105,8 @@ bool loadHrtf(const uint8_t* data, size_t size) {
     int taps = readLe<int32_t>(data + 12), count = readLe<int32_t>(data + 16);
     float scale = readLe<float>(data + 20);
     size_t entry = 4 + static_cast<size_t>(taps) * 4;
-    if (version != 1 || taps <= 0 || count <= 0 || size < 24 + entry * count) return false;
+    if (version != 1 || rate <= 0 || taps <= 0 || taps > MaxTaps || count <= 0) return false;
+    if (static_cast<uint64_t>(entry) > (static_cast<uint64_t>(size) - 24ULL) / static_cast<uint64_t>(count)) return false;
 
     auto m = std::make_shared<Measured>();
     m->rate = rate;

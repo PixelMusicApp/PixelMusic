@@ -78,17 +78,17 @@ object LiveNotificationHelper {
             context, 0, appIntent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
 
-        val prevIntent = PendingIntent.getService(
+        val prevIntent = PendingIntent.getForegroundService(
             context, 1,
             Intent(context, MusicService::class.java).apply { action = PlayerActions.PREVIOUS },
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
-        val playPauseIntent = PendingIntent.getService(
+        val playPauseIntent = PendingIntent.getForegroundService(
             context, 2,
             Intent(context, MusicService::class.java).apply { action = PlayerActions.PLAY_PAUSE },
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
-        val nextIntent = PendingIntent.getService(
+        val nextIntent = PendingIntent.getForegroundService(
             context, 3,
             Intent(context, MusicService::class.java).apply { action = PlayerActions.NEXT },
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT

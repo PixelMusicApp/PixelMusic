@@ -209,6 +209,11 @@ class CrossmixTransitionAudioProcessor : AudioProcessor {
         val size = inputBuffer.remaining()
         if (size == 0) return
         val output = replaceOutputBuffer(size)
+        if (channels <= 0) {
+            output.put(inputBuffer)
+            output.flip()
+            return
+        }
         val frames = size / (channels * 2)
 
         val timestamp = pendingTimestampUs
