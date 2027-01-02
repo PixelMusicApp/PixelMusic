@@ -1358,9 +1358,10 @@ class MusicService : MediaLibraryService() {
                     it.playbackState != Player.STATE_IDLE &&
                     it.playbackState != Player.STATE_ENDED
             } == true
-            // If playback isn't starting and no async widget restore is pending, clear the
+            // If playback isn't starting and no async restore is pending, clear the
             // temporary "Processing playback action..." foreground notification so it never sticks.
-            if (!isActivelyPlaying && !isRestoringForWidgetAction) {
+            val isRestoringSnapshot = snapshotRestoreJob?.isActive == true
+            if (!isActivelyPlaying && !isRestoringForWidgetAction && !isRestoringSnapshot) {
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 if (!hasQueueItems) {
                     stopSelfResult(startId)

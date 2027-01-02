@@ -1409,7 +1409,7 @@ internal fun splitBackingVocal(
 
     val leadText = lead.toString().replace(WhitespaceRun, " ").trim()
     val backingText = backing.toString().replace(WhitespaceRun, " ").trim()
-    if (backingText.isEmpty()) return untouched
+    if (backingText.isEmpty() || leadText.isEmpty()) return untouched
 
     val (leadWords, backingWords) = partitionWords(text, words, inBracket)
     return LyricLineParts(

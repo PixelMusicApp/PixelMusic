@@ -178,8 +178,9 @@ object KuGou {
                 val filteredLines = lines.drop(headCutLine)
 
                 var tailCutLine = 0
-                for (i in min(lines.size - HEAD_CUT_LIMIT, lines.lastIndex) downTo 0) {
-                    if (lines[lines.lastIndex - i].matches(BANNED_REGEX)) {
+                val tailLimit = min(TAIL_CUT_LIMIT, filteredLines.lastIndex)
+                for (i in tailLimit downTo 0) {
+                    if (filteredLines[filteredLines.lastIndex - i].matches(BANNED_REGEX)) {
                         tailCutLine = i + 1
                         break
                     }
@@ -191,7 +192,12 @@ object KuGou {
 
     @Suppress("RegExpRedundantEscape")
     private val ACCEPTED_REGEX = "\\[(\\d\\d):(\\d\\d)\\.(\\d{2,3})\\].*".toRegex()
-    private val BANNED_REGEX = ".+].+[:：].+".toRegex()
+    private val BANNED_REGEX =
+        Regex(
+            "^\\[\\d\\d:\\d\\d\\.\\d{2,3}\\]\\s*(作词|作曲|编曲|制作人|混音|母带|演唱|词|曲|和声|吉他|贝斯|鼓|键盘|录音|监制|出品|发行|统筹|企划|宣传|鸣谢|written by|composed by|produced by|lyrics by|arranged by|mixed by|mastered by|vocal|singer|artist|title|album)\\s*[:：].*",
+            RegexOption.IGNORE_CASE
+        )
 
+    private const val TAIL_CUT_LIMIT = 8
     private const val DURATION_TOLERANCE = 8
 }

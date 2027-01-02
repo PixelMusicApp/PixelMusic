@@ -82,6 +82,9 @@ class TelegramClientManager @Inject constructor(
     @Volatile
     private var client: Client? = null
 
+    @Volatile
+    private var closedDeferred: kotlinx.coroutines.CompletableDeferred<Unit>? = null
+
     private val _authState = MutableStateFlow<TelegramAuthState>(TelegramAuthState.Idle)
     val authState: StateFlow<TelegramAuthState> = _authState.asStateFlow()
 
@@ -204,11 +207,13 @@ class TelegramClientManager @Inject constructor(
                 dbDir.mkdirs()
                 filesDir.mkdirs()
                 runCatching { Client.execute(TdApi.SetLogVerbosityLevel(1)) }
-                client = Client.create(
-                    { obj -> handleUpdate(obj) },
+                var createdClient: Client? = null
+                createdClient = Client.create(
+                    { obj -> handleUpdate(createdClient, obj) },
                     { e -> Timber.tag(TAG).w(e, "TDLib update exception") },
                     { e -> Timber.tag(TAG).w(e, "TDLib default exception") }
                 )
+                client = createdClient
             }
         }.onFailure { err ->
             Timber.tag(TAG).e(err, "Failed to create TDLib client")
@@ -216,7 +221,13 @@ class TelegramClientManager @Inject constructor(
         }
     }
 
-    private fun handleUpdate(obj: TdApi.Object) {
+    private fun handleUpdate(sourceClient: Client?, obj: TdApi.Object) {
+        if (obj is TdApi.UpdateAuthorizationState && obj.authorizationState is TdApi.AuthorizationStateClosed) {
+            closedDeferred?.complete(Unit)
+        }
+        if (sourceClient != null && sourceClient !== client) {
+            return
+        }
         when (obj) {
             is TdApi.UpdateAuthorizationState -> handleAuthState(obj.authorizationState)
             is TdApi.UpdateFile -> {
@@ -367,22 +378,29 @@ class TelegramClientManager @Inject constructor(
         result
     }
 
-    suspend fun logout(): Result<Unit> = withContext(Dispatchers.IO) {
-        runCatching {
-            if (client != null) {
-                runCatching { send(TdApi.LogOut(), timeoutMs = 10_000L) }
+    suspend fun logout(): Result<Unit> = initMutex.withLock {
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val activeClient = client
+                if (activeClient != null) {
+                    val closing = kotlinx.coroutines.CompletableDeferred<Unit>()
+                    closedDeferred = closing
+                    runCatching { send(TdApi.LogOut(), timeoutMs = 10_000L) }
+                    kotlinx.coroutines.withTimeoutOrNull(8_000L) { closing.await() }
+                    closedDeferred = null
+                }
+                client = null
+                currentUserId = 0L
+                floodWaitUntilMs = 0L
+                prefsStore.clearMatchCache()
+                prefsStore.clearIndexedTracks()
+                prefsStore.setSelectedChatIds(emptySet())
+                prefsStore.setUploadTargetChatId(0L)
+                dbDir.deleteRecursively()
+                filesDir.deleteRecursively()
+                _availableChats.value = emptyList()
+                _authState.value = TelegramAuthState.Idle
             }
-            prefsStore.clearMatchCache()
-            prefsStore.clearIndexedTracks()
-            prefsStore.setSelectedChatIds(emptySet())
-            prefsStore.setUploadTargetChatId(0L)
-            dbDir.deleteRecursively()
-            filesDir.deleteRecursively()
-            client = null
-            currentUserId = 0L
-            floodWaitUntilMs = 0L
-            _availableChats.value = emptyList()
-            _authState.value = TelegramAuthState.Idle
         }
     }
 

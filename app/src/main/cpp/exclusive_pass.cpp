@@ -145,6 +145,10 @@ extern "C" {
 
 JNIEXPORT jlong JNICALL
 Java_com_saurav_pixelmusic_audiolab_audio_pass_PassNative_exclusiveOpen(JNIEnv *env, jobject, jint rate, jint channels, jint bits, jint device) {
+    if (rate <= 0 || rate > 768000 || channels <= 0 || channels > 8 || (bits != 16 && bits != 24 && bits != 32)) {
+        throwState(env, "invalid exclusive audio parameters");
+        return 0;
+    }
     AAudioApi &a = api();
     if (!a.ready) {
         throwState(env, "aaudio isn't on this phone");
@@ -201,28 +205,37 @@ Java_com_saurav_pixelmusic_audiolab_audio_pass_PassNative_exclusiveOpen(JNIEnv *
 
 JNIEXPORT jint JNICALL
 Java_com_saurav_pixelmusic_audiolab_audio_pass_PassNative_exclusiveDevice(JNIEnv *, jobject, jlong handle) {
+    Exclusive *e = exclusiveOf(handle);
+    if (!e || !e->stream) return 0;
     AAudioApi &a = api();
-    return a.deviceId ? a.deviceId(exclusiveOf(handle)->stream) : 0;
+    return a.deviceId ? a.deviceId(e->stream) : 0;
 }
 
 JNIEXPORT jint JNICALL
 Java_com_saurav_pixelmusic_audiolab_audio_pass_PassNative_exclusiveCapacity(JNIEnv *, jobject, jlong handle) {
     Exclusive *e = exclusiveOf(handle);
+    if (!e || e->frameBytes == 0) return 0;
     return static_cast<jint>(e->ring.size() / e->frameBytes);
 }
 
 JNIEXPORT jint JNICALL
 Java_com_saurav_pixelmusic_audiolab_audio_pass_PassNative_exclusiveWrite(JNIEnv *env, jobject, jlong handle, jobject buffer, jint offset, jint length) {
     Exclusive *e = exclusiveOf(handle);
-    if (e->lost) {
+    if (!e || e->lost) {
         throwState(env, "the output went away");
         return 0;
     }
-    auto *data = static_cast<uint8_t *>(env->GetDirectBufferAddress(buffer));
-    if (!data) {
-        throwState(env, "not a direct buffer");
+    if (!buffer || offset < 0 || length < 0) {
+        throwState(env, "invalid buffer bounds");
         return 0;
     }
+    auto *data = static_cast<uint8_t *>(env->GetDirectBufferAddress(buffer));
+    jlong capacity = env->GetDirectBufferCapacity(buffer);
+    if (!data || capacity < 0 || static_cast<jlong>(offset) + static_cast<jlong>(length) > capacity) {
+        throwState(env, "not a valid direct buffer");
+        return 0;
+    }
+    if (length == 0 || e->frameBytes == 0 || e->ring.empty()) return 0;
     std::lock_guard<std::mutex> guard(e->lock);
     size_t take = std::min(static_cast<size_t>(length), e->ring.size() - e->ringSize) / e->frameBytes * e->frameBytes;
     size_t end = (e->ringStart + e->ringSize) % e->ring.size();
@@ -236,7 +249,7 @@ Java_com_saurav_pixelmusic_audiolab_audio_pass_PassNative_exclusiveWrite(JNIEnv 
 JNIEXPORT void JNICALL
 Java_com_saurav_pixelmusic_audiolab_audio_pass_PassNative_exclusivePlay(JNIEnv *env, jobject, jlong handle, jboolean playing) {
     Exclusive *e = exclusiveOf(handle);
-    if (e->lost) {
+    if (!e || e->lost) {
         throwState(env, "the output went away");
         return;
     }
@@ -247,6 +260,7 @@ Java_com_saurav_pixelmusic_audiolab_audio_pass_PassNative_exclusivePlay(JNIEnv *
 JNIEXPORT void JNICALL
 Java_com_saurav_pixelmusic_audiolab_audio_pass_PassNative_exclusiveFlush(JNIEnv *, jobject, jlong handle) {
     Exclusive *e = exclusiveOf(handle);
+    if (!e) return;
     std::lock_guard<std::mutex> guard(e->lock);
     e->playing = false;
     e->ringStart = 0;
@@ -257,7 +271,7 @@ Java_com_saurav_pixelmusic_audiolab_audio_pass_PassNative_exclusiveFlush(JNIEnv 
 JNIEXPORT jlong JNICALL
 Java_com_saurav_pixelmusic_audiolab_audio_pass_PassNative_exclusivePlayed(JNIEnv *env, jobject, jlong handle) {
     Exclusive *e = exclusiveOf(handle);
-    if (e->lost) {
+    if (!e || e->lost) {
         throwState(env, "the output went away");
         return 0;
     }
@@ -268,9 +282,12 @@ Java_com_saurav_pixelmusic_audiolab_audio_pass_PassNative_exclusivePlayed(JNIEnv
 JNIEXPORT void JNICALL
 Java_com_saurav_pixelmusic_audiolab_audio_pass_PassNative_exclusiveClose(JNIEnv *, jobject, jlong handle) {
     Exclusive *e = exclusiveOf(handle);
+    if (!e) return;
     AAudioApi &a = api();
-    a.stop(e->stream);
-    a.close(e->stream);
+    if (e->stream) {
+        a.stop(e->stream);
+        a.close(e->stream);
+    }
     delete e;
 }
 

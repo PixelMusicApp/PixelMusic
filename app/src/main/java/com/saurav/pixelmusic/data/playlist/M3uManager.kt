@@ -37,6 +37,39 @@ class M3uManager @Inject constructor(
         }
     }
 
+    private fun isSafePublicHttpUrl(rawUrl: String): Boolean {
+        val parsed = runCatching { java.net.URL(rawUrl) }.getOrNull() ?: return false
+        val scheme = parsed.protocol.lowercase()
+        if (scheme != "http" && scheme != "https") return false
+        val host = parsed.host.orEmpty().trim()
+        if (host.isBlank() || host.equals("localhost", ignoreCase = true)) return false
+        val addresses = runCatching { java.net.InetAddress.getAllByName(host) }.getOrNull() ?: return false
+        if (addresses.isEmpty()) return false
+        return addresses.none { addr ->
+            addr.isAnyLocalAddress ||
+                addr.isLoopbackAddress ||
+                addr.isLinkLocalAddress ||
+                addr.isSiteLocalAddress ||
+                addr.isMulticastAddress ||
+                (addr is java.net.Inet4Address && addr.address.size == 4 &&
+                    ((addr.address[0].toInt() and 0xFF) == 0 ||
+                        ((addr.address[0].toInt() and 0xFF) == 100 && (addr.address[1].toInt() and 0xFF) in 64..127))) ||
+                (addr is java.net.Inet6Address && addr.address.size == 16 &&
+                    ((addr.address[0].toInt() and 0xFE) == 0xFC))
+        }
+    }
+
+    companion object {
+        private val linkResolveClient: okhttp3.OkHttpClient by lazy {
+            okhttp3.OkHttpClient.Builder()
+                .followRedirects(false)
+                .followSslRedirects(false)
+                .connectTimeout(10, java.util.concurrent.TimeUnit.SECONDS)
+                .readTimeout(10, java.util.concurrent.TimeUnit.SECONDS)
+                .build()
+        }
+    }
+
     private fun parseYoutubeId(input: String): String? {
         val trimmed = input.trim()
         if (trimmed.startsWith("youtube://")) {
@@ -244,10 +277,7 @@ class M3uManager @Inject constructor(
             currentUrl = "https://$currentUrl"
         }
 
-        val client = okhttp3.OkHttpClient.Builder()
-            .followRedirects(true)
-            .followSslRedirects(true)
-            .build()
+        val client = linkResolveClient
 
         // Desktop UA avoids Spotify redirecting mobile users to app deep links / intents
         val userAgents = listOf(
@@ -259,6 +289,7 @@ class M3uManager @Inject constructor(
         var redirectHops = 0
         while (redirectHops < 8) {
             extractPlaylistLinkFromAny(currentUrl)?.let { return@withContext it }
+            if (!isSafePublicHttpUrl(currentUrl)) break
 
             var nextUrl: String? = null
             var matched: PlaylistLink? = null
@@ -287,20 +318,21 @@ class M3uManager @Inject constructor(
                                 matched = it
                                 return@use
                             }
-                            if (loc.startsWith("http://") || loc.startsWith("https://")) {
-                                nextUrl = loc
-                            } else if (loc.startsWith("/")) {
-                                nextUrl = response.request.url.resolve(loc)?.toString()
+                            val resolvedLoc = response.request.url.resolve(loc)?.toString()
+                            if (resolvedLoc != null && isSafePublicHttpUrl(resolvedLoc)) {
+                                nextUrl = resolvedLoc
                             }
                         }
 
-                        // 3. Check response body
-                        val body = response.body.string()
+                        // 3. Check bounded response body (max 512 KB)
+                        val body = response.peekBody(512L * 1024L).string()
                         extractPlaylistLinkFromAny(body)?.let {
                             matched = it
                             return@use
                         }
                     }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
                 } catch (_: Exception) { }
 
                 if (matched != null) return@withContext matched!!

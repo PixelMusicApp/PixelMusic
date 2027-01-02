@@ -141,18 +141,30 @@ class YouTubeLibrarySyncManager @Inject constructor(
         Timber.tag(TAG).d("Syncing subscribed & library artists from YouTube…")
         val allArtistItems = mutableListOf<ArtistItem>()
         var anySucceeded = false
+        var allComplete = true
 
         suspend fun fetchArtistCorpus(browseId: String) {
-            val firstPage = YouTube.library(browseId).getOrNull() ?: return
+            val firstPage = YouTube.library(browseId).getOrNull()
+            if (firstPage == null) {
+                allComplete = false
+                return
+            }
             anySucceeded = true
             allArtistItems += firstPage.items.filterIsInstance<ArtistItem>()
             var continuation = firstPage.continuation
             var guard = 0
             while (continuation != null && guard < 40) {
                 guard++
-                val next = YouTube.libraryContinuation(continuation).getOrNull() ?: break
+                val next = YouTube.libraryContinuation(continuation).getOrNull()
+                if (next == null) {
+                    allComplete = false
+                    break
+                }
                 allArtistItems += next.items.filterIsInstance<ArtistItem>()
                 continuation = next.continuation
+            }
+            if (continuation != null) {
+                allComplete = false
             }
         }
 
@@ -187,7 +199,9 @@ class YouTubeLibrarySyncManager @Inject constructor(
             if (entities.isNotEmpty()) {
                 musicDao.insertArtists(entities)
             }
-            musicDao.clearAllYoutubeArtistsInLibrary()
+            if (allComplete) {
+                musicDao.clearAllYoutubeArtistsInLibrary()
+            }
             activeIds.chunked(SQL_CHUNK_SIZE).forEach { chunk ->
                 musicDao.markArtistsInLibrary(chunk)
             }
@@ -229,15 +243,23 @@ class YouTubeLibrarySyncManager @Inject constructor(
         val likedItems = mutableListOf<SongItem>()
         val lmFirst = YouTube.playlist(LIKED_SONGS_PLAYLIST).getOrNull()
         val lmSucceeded = lmFirst != null
+        var lmComplete = lmSucceeded
         if (lmFirst != null) {
             likedItems += lmFirst.songs
             var continuation = lmFirst.songsContinuation ?: lmFirst.continuation
             var guard = 0
             while (continuation != null && guard < 100) {
                 guard++
-                val next = YouTube.playlistContinuation(continuation).getOrNull() ?: break
+                val next = YouTube.playlistContinuation(continuation).getOrNull()
+                if (next == null) {
+                    lmComplete = false
+                    break
+                }
                 likedItems += next.songs
                 continuation = next.continuation
+            }
+            if (continuation != null) {
+                lmComplete = false
             }
         }
 
@@ -245,15 +267,23 @@ class YouTubeLibrarySyncManager @Inject constructor(
         val libraryItems = mutableListOf<SongItem>()
         val libFirst = YouTube.library(BROWSE_LIBRARY_SONGS).getOrNull()
         val libSucceeded = libFirst != null
+        var libComplete = libSucceeded
         if (libFirst != null) {
             libraryItems += libFirst.items.filterIsInstance<SongItem>()
             var continuation = libFirst.continuation
             var guard = 0
             while (continuation != null && guard < 100) {
                 guard++
-                val next = YouTube.libraryContinuation(continuation).getOrNull() ?: break
+                val next = YouTube.libraryContinuation(continuation).getOrNull()
+                if (next == null) {
+                    libComplete = false
+                    break
+                }
                 libraryItems += next.items.filterIsInstance<SongItem>()
                 continuation = next.continuation
+            }
+            if (continuation != null) {
+                libComplete = false
             }
         }
 
@@ -282,7 +312,7 @@ class YouTubeLibrarySyncManager @Inject constructor(
 
         val allAccountLibrarySongIds = (likedNumericIds + libraryNumericIds + existingPlaylistSongNumericIds).distinct()
         pixelMusicDatabase.withTransaction {
-            // Reconcile favorites (only when LM succeeded)
+            // Reconcile favorites (only delete stale rows when LM pagination completed cleanly)
             if (lmSucceeded) {
                 val baseTimestamp = System.currentTimeMillis()
                 val favoriteEntities = likedNumericIds.mapIndexed { index, numericId ->
@@ -292,20 +322,22 @@ class YouTubeLibrarySyncManager @Inject constructor(
                         timestamp = baseTimestamp - index
                     )
                 }
-                favoritesDao.deleteAllYoutubeFavorites()
+                if (lmComplete) {
+                    favoritesDao.deleteAllYoutubeFavorites()
+                    musicDao.clearAllYoutubeSongsFavoriteFlag()
+                }
                 if (favoriteEntities.isNotEmpty()) {
                     favoriteEntities.chunked(SQL_CHUNK_SIZE).forEach { chunk ->
                         favoritesDao.insertAll(chunk)
                     }
                 }
-                musicDao.clearAllYoutubeSongsFavoriteFlag()
                 likedNumericIds.chunked(SQL_CHUNK_SIZE).forEach { chunk ->
                     musicDao.markSongsFavoriteFlag(chunk)
                 }
             }
 
-            // Reconcile in_library membership for songs
-            if (lmSucceeded || libSucceeded) {
+            // Reconcile in_library membership for songs (only clear when both feeds completed cleanly)
+            if (lmComplete && libComplete) {
                 musicDao.clearAllYoutubeSongsInLibrary()
             }
             allAccountLibrarySongIds.chunked(SQL_CHUNK_SIZE).forEach { chunk ->
@@ -337,11 +369,19 @@ class YouTubeLibrarySyncManager @Inject constructor(
         items += firstPage.items.filterIsInstance<AlbumItem>()
         var continuation = firstPage.continuation
         var guard = 0
+        var albumsComplete = true
         while (continuation != null && guard < 50) {
             guard++
-            val next = YouTube.libraryContinuation(continuation).getOrNull() ?: break
+            val next = YouTube.libraryContinuation(continuation).getOrNull()
+            if (next == null) {
+                albumsComplete = false
+                break
+            }
             items += next.items.filterIsInstance<AlbumItem>()
             continuation = next.continuation
+        }
+        if (continuation != null) {
+            albumsComplete = false
         }
 
         val now = System.currentTimeMillis()
@@ -371,7 +411,9 @@ class YouTubeLibrarySyncManager @Inject constructor(
             if (entities.isNotEmpty()) {
                 musicDao.insertAlbums(entities)
             }
-            musicDao.clearAllYoutubeAlbumsInLibrary()
+            if (albumsComplete) {
+                musicDao.clearAllYoutubeAlbumsInLibrary()
+            }
             activeIds.chunked(SQL_CHUNK_SIZE).forEach { chunk ->
                 musicDao.markAlbumsInLibrary(chunk)
             }
@@ -398,26 +440,42 @@ class YouTubeLibrarySyncManager @Inject constructor(
         if (playlistsPage == null && podcastsPage == null) return@withContext
 
         val items = mutableListOf<PlaylistItem>()
+        var playlistsComplete = playlistsPage != null
         if (playlistsPage != null) {
             items += playlistsPage.items.filterIsInstance<PlaylistItem>()
             var continuation = playlistsPage.continuation
             var guard = 0
             while (continuation != null && guard < 40) {
                 guard++
-                val next = YouTube.libraryContinuation(continuation).getOrNull() ?: break
+                val next = YouTube.libraryContinuation(continuation).getOrNull()
+                if (next == null) {
+                    playlistsComplete = false
+                    break
+                }
                 items += next.items.filterIsInstance<PlaylistItem>()
                 continuation = next.continuation
             }
+            if (continuation != null) {
+                playlistsComplete = false
+            }
         }
+        var podcastsComplete = podcastsPage != null
         if (podcastsPage != null) {
             items += podcastsPage.items.filterIsInstance<PlaylistItem>()
             var continuation = podcastsPage.continuation
             var guard = 0
             while (continuation != null && guard < 20) {
                 guard++
-                val next = YouTube.libraryContinuation(continuation).getOrNull() ?: break
+                val next = YouTube.libraryContinuation(continuation).getOrNull()
+                if (next == null) {
+                    podcastsComplete = false
+                    break
+                }
                 items += next.items.filterIsInstance<PlaylistItem>()
                 continuation = next.continuation
+            }
+            if (continuation != null) {
+                podcastsComplete = false
             }
         }
 
@@ -449,8 +507,8 @@ class YouTubeLibrarySyncManager @Inject constructor(
             }
         }
 
-        // Remove playlists that were deleted or unliked on the account
-        if (playlistsPage != null) {
+        // Remove playlists that were deleted or unliked on the account (only when full pagination completed)
+        if (playlistsComplete && podcastsComplete) {
             val storedPlaylists = repo.getAll()
             storedPlaylists.forEach { stored ->
                 val storedId = stored.info.id
